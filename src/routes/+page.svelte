@@ -14,13 +14,15 @@
 	<PlayerPicker />
 {:else}
 	<nav aria-label="Games">
-		{#each [{ href: '/wordle', name: 'Wordle', streak: data.streaks.wordle }, { href: '/pictionary', name: 'Pictionary', streak: data.streaks.pictionary }] as game (game.href)}
+		{#each [{ href: '/wordle', name: 'Wordle', streak: data.streaks.wordle }, { href: '/pictionary', name: 'Pictionary', streak: data.streaks.pictionary }, { href: '/flags', name: 'Flags', streak: null }] as game (game.href)}
 			<a href={game.href}>
 				<span class="name">{game.name}</span>
-				<span class="streak" aria-label="Day streak {game.streak.current}">
-					<Flame lit={game.streak.playedToday} size={22} />
-					{game.streak.current}
-				</span>
+				{#if game.streak}
+					<span class="streak" aria-label="Day streak {game.streak.current}">
+						<Flame lit={game.streak.playedToday} size={22} />
+						{game.streak.current}
+					</span>
+				{/if}
 			</a>
 		{/each}
 	</nav>

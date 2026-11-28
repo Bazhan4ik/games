@@ -4,6 +4,7 @@ Two-player games. `/` picks the player (once) and then the game:
 
 - **Wordle** (`/wordle`) — race Wordle. Both players get the same word; first to solve it wins.
 - **Pictionary** (`/pictionary`) — one hard-to-draw word a day; both draw it, then compare and react.
+- **Flags** (`/flags`) — name every flag of a continent or the whole world, against the clock. No waiting for the other player and no streak.
 
 ## Setup
 
@@ -21,6 +22,7 @@ Set `MONGODB_URI` (and optionally `MONGODB_DB`, default `wordle`, and `STREAK_TI
 - `matches` — one document per match (answer, both players' guesses, winner). A unique partial index ensures only one active match exists at a time; a TTL index removes abandoned ones.
 - `presence` — last heartbeat per player, used for matchmaking.
 - `stats` — the daily streaks (`current`, `lastDay`): `_id: 'streak'` for Wordle, `'pictionary-streak'` for Pictionary.
+- `flags` — one document per finished Flags game: player, region, correct/total, time, whether they gave up.
 - `drawings` — one document per player per day (`_id: "YYYY-MM-DD:B"`), with the word, strokes and the reaction it got. Never deleted; only today's are shown.
 
 For MongoDB Atlas + Vercel, allow access from anywhere (`0.0.0.0/0`) under Network Access, since Vercel functions don't have fixed IPs.
@@ -49,6 +51,13 @@ Import the repo in Vercel and add `MONGODB_URI` (and `MONGODB_DB` if needed) und
 - **Reactions**: once both have drawn, react to the other drawing with 🤔 🤮 🤨 (changeable). The reaction you received shows under your own drawing.
 - **Streak**: separate from Wordle's — consecutive days on which both players drew.
 
+## Flags
+
+- **Countries** (`src/lib/flags/countries.ts`): the 193 UN members plus Vatican City, Palestine, Kosovo and Taiwan, each with a continent and accepted alternative names. Central America and the Caribbean count as North America; Russia and Cyprus as Europe; Turkey and the Caucasus as Asia. Answers ignore case, accents, punctuation, "the"/"of" and "Saint"/"St".
+- **Images** come from flagcdn.com (`https://flagcdn.com/<code>.svg`), all preloaded when a game starts.
+- **Play**: flags are shuffled. Submit on a right answer moves to the next unnamed flag; a wrong one just shakes the input. ← / → cycle through the flags not yet named. Give up (or naming them all) ends the game.
+- **Results**: the game runs in the browser; on finish the page posts `?/finish` (region, correct, time) and the server checks the numbers are possible before saving. The page lists the 30 most recent results.
+
 ## Project layout
 
 ```
@@ -61,6 +70,8 @@ src/lib/
     Board / Tile / Keyboard / MiniBoard / GuessGrid (read-only board)
   components/match/       Wordle two-player screens (picker, enter button, waiting room, match, history)
   components/pictionary/  DrawCanvas (input) and Drawing (read-only replay)
+  components/flags/       FlagsGame (one game, runs locally) and FlagsResults
+  flags/                  country list, answer matching, result types
   components/             Flame + StreakStats, shared by both games
   pictionary/             stroke encoding/rendering + shared types
   multiplayer/            client polling session + shared API types
@@ -71,6 +82,7 @@ routes/
   wordle/+page.*          Wordle home (Enter match, matchmaking, match, history)
   wordle/match/[id]/      one finished match: both players' guesses
   pictionary/+page.*      today's word: canvas, or both drawings + reactions (form actions draw/react)
+  flags/+page.*           region picker + results, game, result card (form action finish)
   api/state|queue|guess|ack|leave
 ```
 

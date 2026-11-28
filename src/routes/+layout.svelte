@@ -10,7 +10,9 @@
 			? 'Wordle'
 			: page.url.pathname.startsWith('/pictionary')
 				? 'Pictionary'
-				: 'B vs S'
+				: page.url.pathname.startsWith('/flags')
+					? 'Flags'
+					: 'B vs S'
 	);
 </script>
 

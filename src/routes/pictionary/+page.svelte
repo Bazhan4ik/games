@@ -18,13 +18,55 @@
 	let strokes = $state<Stroke[]>([]);
 	let submitting = $state(false);
 
-	// Waiting on the opponent's drawing or reaction: check back now and then.
+	// Waiting on the opponent's drawing or reaction: poll, and check right away when the page comes back into view
+	// (phones pause timers in the background, so otherwise it'd look stuck until a reload).
 	onMount(() => {
-		const timer = setInterval(() => {
+		let inFlight = false;
+		const refresh = async () => {
 			const waiting = today.mine && (!today.theirs || !today.mine.reaction);
-			if (waiting && document.visibilityState === 'visible') invalidate('app:pictionary');
-		}, 10_000);
-		return () => clearInterval(timer);
+			if (!waiting || inFlight || document.visibilityState !== 'visible') return;
+			inFlight = true;
+			try {
+				await invalidate('app:pictionary');
+			} finally {
+				inFlight = false;
+			}
+		};
+		const timer = setInterval(refresh, 3_000);
+		document.addEventListener('visibilitychange', refresh);
+		window.addEventListener('focus', refresh);
+		window.addEventListener('pageshow', refresh);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', refresh);
+			window.removeEventListener('focus', refresh);
+			window.removeEventListener('pageshow', refresh);
+		};
+	});
+
+	// While on the draw screen, tell the server so the opponent sees "drawing…".
+	const drawingScreen = $derived(!today.mine);
+	$effect(() => {
+		if (!drawingScreen) return;
+		const send = (drawing: boolean) =>
+			fetch('/api/pictionary/drawing', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ drawing }),
+				keepalive: !drawing
+			}).catch(() => {});
+		const beat = () => send(document.visibilityState === 'visible');
+		const leave = () => send(false);
+		beat();
+		const timer = setInterval(() => document.visibilityState === 'visible' && beat(), 4_000);
+		document.addEventListener('visibilitychange', beat);
+		window.addEventListener('pagehide', leave);
+		return () => {
+			clearInterval(timer);
+			document.removeEventListener('visibilitychange', beat);
+			window.removeEventListener('pagehide', leave);
+			leave();
+		};
 	});
 </script>
 
@@ -83,7 +125,9 @@
 						{/each}
 					</form>
 				{:else}
-					<div class="pending">Waiting for {opponent}…</div>
+					<div class="pending" class:live={today.opponentDrawing}>
+						{today.opponentDrawing ? `${opponent} is drawing…` : `Waiting for ${opponent}…`}
+					</div>
 				{/if}
 			</section>
 		</div>
@@ -179,6 +223,22 @@
 		border-radius: 4px;
 		color: var(--muted);
 		font-size: 0.9rem;
+	}
+	.pending.live {
+		border-color: var(--correct);
+		color: var(--correct);
+		font-weight: 700;
+		animation: pulse 1.6s ease-in-out infinite;
+	}
+	@keyframes pulse {
+		50% {
+			opacity: 0.5;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.pending.live {
+			animation: none;
+		}
 	}
 	.received {
 		margin: 8px 0 0;

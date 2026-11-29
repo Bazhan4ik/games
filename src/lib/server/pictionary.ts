@@ -18,7 +18,17 @@ interface DrawingDoc {
 	reaction?: Reaction;
 }
 
+/** Last heartbeat from a player who has today's draw screen open. */
+interface DrawingNowDoc {
+	_id: Player;
+	at: Date;
+}
+
+/** A player counts as drawing if their draw screen sent a heartbeat within this window. */
+const DRAWING_WINDOW_MS = 10_000;
+
 const drawings = async () => (await getDb()).collection<DrawingDoc>('drawings');
+const drawingNow = async () => (await getDb()).collection<DrawingNowDoc>('pictionary_drawing');
 const idOf = (day: string, player: Player) => `${day}:${player}`;
 
 /** Word for a day: walks the list in order, one word per calendar day. */
@@ -35,7 +45,10 @@ const view = (doc: DrawingDoc): DrawingView => ({
 
 export async function today(player: Player): Promise<TodayView> {
 	const day = dayOf(new Date());
-	const docs = await (await drawings()).find({ day }).toArray();
+	const [docs, oppDrawing] = await Promise.all([
+		(await drawings()).find({ day }).toArray(),
+		(await drawingNow()).findOne({ _id: opponentOf(player) })
+	]);
 	const mine = docs.find((d) => d.player === player);
 	const theirs = docs.find((d) => d.player === opponentOf(player));
 	return {
@@ -43,8 +56,18 @@ export async function today(player: Player): Promise<TodayView> {
 		word: wordOf(day),
 		mine: mine ? view(mine) : null,
 		theirs: mine && theirs ? view(theirs) : null,
-		opponentDone: !!theirs
+		opponentDone: !!theirs,
+		opponentDrawing: !theirs && !!oppDrawing && Date.now() - oppDrawing.at.getTime() < DRAWING_WINDOW_MS
 	};
+}
+
+/** Heartbeat from the draw screen; `false` clears it right away (left the screen or submitted). */
+export async function setDrawing(player: Player, drawing: boolean) {
+	await (await drawingNow()).updateOne(
+		{ _id: player },
+		{ $set: { at: drawing ? new Date() : new Date(0) } },
+		{ upsert: true }
+	);
 }
 
 export type SubmitResult = { ok: true } | { ok: false; error: string };

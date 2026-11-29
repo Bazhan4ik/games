@@ -22,4 +22,6 @@ export interface TodayView {
 	theirs: DrawingView | null;
 	/** The opponent has drawn (even if `theirs` is withheld). */
 	opponentDone: boolean;
+	/** The opponent hasn't drawn yet but has the draw screen open right now. */
+	opponentDrawing: boolean;
 }

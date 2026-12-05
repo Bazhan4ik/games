@@ -21,13 +21,12 @@
 			{#each history as m (m.id)}
 				<li>
 					<a href="/wordle/match/{m.id}">
-						{#if m.winner && m.loser}
-							<span class="won">{m.winner}</span>
-							<span class="lost">{m.loser}</span>
-						{:else}
-							<span class="draw">{PLAYERS[0]}</span>
-							<span class="draw">{PLAYERS[1]}</span>
-						{/if}
+						{#each PLAYERS as p (p)}
+							<span
+								class={m.winner && m.loser ? (p === m.winner ? 'won' : 'lost') : 'draw'}
+								>{p}</span
+							>
+						{/each}
 						<span class="word">{m.word}</span>
 						<span class="chevron" aria-hidden="true">›</span>
 					</a>

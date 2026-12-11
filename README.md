@@ -5,6 +5,7 @@ Two-player games. `/` picks the player (once) and then the game:
 - **Wordle** (`/wordle`) — race Wordle. Both players get the same word; first to solve it wins.
 - **Pictionary** (`/pictionary`) — one hard-to-draw word a day; both draw it, then compare and react.
 - **Flags** (`/flags`) — name every flag of a continent or the whole world, against the clock. No waiting for the other player and no streak.
+- **Piano** (`/piano`) — a single-player piano roll editor. Write, play and save compositions. Desktop only.
 
 ## Setup
 
@@ -23,6 +24,7 @@ Set `MONGODB_URI` (and optionally `MONGODB_DB`, default `wordle`, and `STREAK_TI
 - `presence` — last heartbeat per player, used for matchmaking.
 - `stats` — the daily streaks (`current`, `lastDay`): `_id: 'streak'` for Wordle, `'pictionary-streak'` for Pictionary.
 - `flags` — one document per finished Flags game: player, region, correct/total, time, whether they gave up.
+- `compositions` — one document per saved Piano composition: its fields (`title`, `bpm`, `tracks`, `version`) stored flat, plus `player`, `createdAt`, `updatedAt`. Never deleted.
 - `drawings` — one document per player per day (`_id: "YYYY-MM-DD:B"`), with the word, strokes and the reaction it got. Never deleted; only today's are shown.
 
 For MongoDB Atlas + Vercel, allow access from anywhere (`0.0.0.0/0`) under Network Access, since Vercel functions don't have fixed IPs.
@@ -58,6 +60,22 @@ Import the repo in Vercel and add `MONGODB_URI` (and `MONGODB_DB` if needed) und
 - **Play**: flags are shuffled. Submit on a right answer moves to the next unnamed flag; a wrong one just shakes the input. ← / → cycle through the flags not yet named. Give up (or naming them all) ends the game.
 - **Results**: the game runs in the browser; on finish the page posts `?/finish` (region, correct, time) and the server checks the numbers are possible before saving. The page lists the 30 most recent results.
 
+## Piano
+
+- **Editor** (`/piano/new`, `/piano/[id]`): a piano roll. The 88 keys run down the left (click one to hear it); time runs left to right, one column per sixteenth note. Click an empty cell to place an eighth note (drag while placing to set its length), drag a note to move it, drag its left/right edge to resize it, click or right-click a note to delete it.
+- **Trackline**: the ruler above the grid. Click or drag it to set the cursor where playback starts. Play/pause (or Space) plays from the cursor; pausing moves the cursor to where it stopped. Playback stops after the last note.
+- **Saving**: Save (or ⌘S) sends the whole composition as JSON (`POST /api/piano` the first time, then `PUT /api/piano/[id]`). The server rebuilds it through `parseComposition`, which keeps only known fields and checks ranges. A new composition's URL changes to its id after the first save without reloading. Leaving with unsaved changes asks first.
+- **Model** (`src/lib/piano/types.ts`): a composition has `bpm` and `tracks`; each track has an `instrument` and `notes` (`pitch` as a MIDI number, `start`/`duration` in ticks at 480 per quarter note, `velocity` 0–1). Positions are in ticks, not seconds, so tempo changes never move notes.
+- **Sound**: instruments are synthesised with Web Audio, no samples. `Player` schedules notes ~200ms ahead in short passes, so edits made while playing are heard.
+
+### Extending it
+
+- **Instruments**: implement `Instrument` (`src/lib/piano/instruments/`), add the id to `INSTRUMENT_IDS` and register it in `INSTRUMENTS`. A track picker in the editor is then just UI; the player already uses each track's instrument.
+- **Per-note effects** (e.g. fade out): add the field to `Note`, to `parseNote` and pass it through; `Instrument.play` already receives the note.
+- **Tempo changes**: all tick ↔ seconds conversion is in `src/lib/piano/timing.ts`. Replace `bpm` with a tempo map there; the player and editor only call `tickToSeconds` / `secondsToTick`.
+- **Zoom / other grid sizes**: all pixel ↔ tick/pitch conversion is in `src/lib/piano/view.ts`.
+- **Breaking model changes**: bump `version` and migrate old documents in `parseComposition`.
+
 ## Project layout
 
 ```
@@ -71,6 +89,8 @@ src/lib/
   components/match/       Wordle two-player screens (picker, enter button, waiting room, match, history)
   components/pictionary/  DrawCanvas (input) and Drawing (read-only replay)
   components/flags/       FlagsGame (one game, runs locally) and FlagsResults
+  components/piano/       PianoEditor = Transport (controls) + PianoRoll (Ruler, Keyboard, NoteGrid)
+  piano/                  composition model + validation, timing, pitch, view geometry, Player, instruments/
   flags/                  country list, answer matching, result types
   components/             Flame + StreakStats, shared by both games
   pictionary/             stroke encoding/rendering + shared types
@@ -83,7 +103,9 @@ routes/
   wordle/match/[id]/      one finished match: both players' guesses
   pictionary/+page.*      today's word: canvas, or both drawings + reactions (form actions draw/react)
   flags/+page.*           region picker + results, game, result card (form action finish)
-  api/state|queue|guess|ack|leave
+  piano/+page.*           list of saved compositions
+  piano/[id]/+page.*      editor (`new` = unsaved composition)
+  api/state|queue|guess|ack|leave, api/piano (create) and api/piano/[id] (update)
 ```
 
 ### Adding a solo mode

@@ -29,6 +29,7 @@ async function ensureIndexes(db: Db) {
 			),
 		db.collection('matches').createIndex({ createdAt: -1 }),
 		db.collection('flags').createIndex({ createdAt: -1 }),
+		db.collection('compositions').createIndex({ updatedAt: -1 }),
 		// Deletes abandoned matches even when neither player comes back to trigger it.
 		// Finished matches have no `expiresAt`, so they're never touched.
 		db

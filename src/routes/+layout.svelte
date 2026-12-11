@@ -12,7 +12,9 @@
 				? 'Pictionary'
 				: page.url.pathname.startsWith('/flags')
 					? 'Flags'
-					: 'B vs S'
+					: page.url.pathname.startsWith('/piano')
+						? 'Piano'
+						: 'B vs S'
 	);
 </script>
 
@@ -62,6 +64,10 @@
 	.shell:has(:global(.fill)) {
 		height: 100dvh;
 		overflow: hidden;
+	}
+	/* The piano editor is desktop-only and uses the whole window width. */
+	.shell:has(:global(.wide)) {
+		max-width: none;
 	}
 	header {
 		display: flex;

@@ -1,7 +1,7 @@
 import { compositionEnd } from './composition.ts';
-import { INSTRUMENTS, type Voice } from './instruments/index.ts';
+import { INSTRUMENTS, type Instrument, type Voice } from './instruments/index.ts';
 import { secondsToTick, tickToSeconds } from './timing.ts';
-import type { Composition, InstrumentId } from './types.ts';
+import type { Composition, InstrumentId, Note } from './types.ts';
 
 /** Audio scheduled ahead of the playhead, in seconds. Must outlast the gap between passes. */
 const LOOKAHEAD = 0.2;
@@ -14,7 +14,7 @@ const START_DELAY = 0.05;
  */
 export class Player {
 	playing = $state(false);
-	/** Playback position in ticks; only meaningful while playing. */
+	/** Playhead in ticks: moves while playing, stays where playback stopped. */
 	tick = $state(0);
 
 	#composition: () => Composition;
@@ -53,14 +53,20 @@ export class Player {
 		return this.#from + this.#ctx!.currentTime - this.#origin;
 	}
 
+	/** Plays from `fromTick`, restarting if already playing. */
 	play(fromTick: number) {
-		if (this.playing) return;
+		if (this.playing) this.#halt(true);
 		const { ctx } = this.#audio();
-		this.#from = this.#scheduled = tickToSeconds(this.#composition(), fromTick);
+		const c = this.#composition();
+		this.#from = this.#scheduled = tickToSeconds(c, fromTick);
 		this.#origin = ctx.currentTime + START_DELAY;
 		this.tick = fromTick;
 		this.playing = true;
 
+		// Notes already sounding at the start play from there, for what's left of them.
+		for (const { note, instrument, start, end } of this.#notes(c)) {
+			if (start < this.#from && end > this.#from) this.#voice(instrument, note, this.#origin, end - this.#from);
+		}
 		this.#schedule();
 		this.#timer = setInterval(() => this.#schedule(), INTERVAL_MS);
 		const frame = () => {
@@ -70,12 +76,11 @@ export class Player {
 		this.#frame = requestAnimationFrame(frame);
 	}
 
-	/** Stops right away and returns the tick it stopped at. */
-	pause(): number {
-		if (!this.playing) return this.tick;
-		const tick = Math.max(0, Math.round(secondsToTick(this.#composition(), this.#now())));
+	/** Stops right away, leaving the playhead where it stopped. */
+	pause() {
+		if (!this.playing) return;
+		this.tick = Math.max(0, Math.round(secondsToTick(this.#composition(), this.#now())));
 		this.#halt(true);
-		return tick;
 	}
 
 	/** Plays one note immediately (e.g. when it's placed or a key is clicked). */
@@ -90,27 +95,36 @@ export class Player {
 		this.#ctx = null;
 	}
 
-	#schedule() {
+	/** Every note that plays (not silenced), with its start and end in seconds. */
+	*#notes(c: Composition) {
+		for (const track of c.tracks) {
+			const instrument = INSTRUMENTS[track.instrument];
+			for (const note of track.notes) {
+				if (note.muted) continue;
+				yield { note, instrument, start: tickToSeconds(c, note.start), end: tickToSeconds(c, note.start + note.duration) };
+			}
+		}
+	}
+
+	#voice(instrument: Instrument, note: Note, when: number, length: number) {
 		const { ctx, out } = this.#audio();
+		this.#voices.set(instrument.play(ctx, out, note, when, length), when + length);
+	}
+
+	#schedule() {
 		const c = this.#composition();
 		const now = this.#now();
 		// Ran past the last note: stop, letting the final notes ring out.
 		if (now > tickToSeconds(c, compositionEnd(c))) return this.#halt(false);
 
 		const until = now + LOOKAHEAD;
-		for (const track of c.tracks) {
-			const instrument = INSTRUMENTS[track.instrument];
-			for (const note of track.notes) {
-				const start = tickToSeconds(c, note.start);
-				if (start < this.#scheduled || start >= until) continue;
-				const length = tickToSeconds(c, note.start + note.duration) - start;
-				const when = this.#origin + start - this.#from;
-				this.#voices.set(instrument.play(ctx, out, note, when, length), when + length);
-			}
+		for (const { note, instrument, start, end } of this.#notes(c)) {
+			if (start >= this.#scheduled && start < until) this.#voice(instrument, note, this.#origin + start - this.#from, end - start);
 		}
 		this.#scheduled = until;
 
-		for (const [voice, end] of this.#voices) if (end < ctx.currentTime) this.#voices.delete(voice);
+		const time = this.#ctx!.currentTime;
+		for (const [voice, end] of this.#voices) if (end < time) this.#voices.delete(voice);
 	}
 
 	#halt(cut: boolean) {

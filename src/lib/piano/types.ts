@@ -20,6 +20,8 @@ export interface Note {
 	duration: number;
 	/** 0–1. */
 	velocity: number;
+	/** Silenced: kept in the composition but not played. Absent rather than false. */
+	muted?: true;
 }
 
 export interface Track {

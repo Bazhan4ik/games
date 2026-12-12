@@ -32,10 +32,10 @@ const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 
 
 function parseNote(v: any): Note | null {
 	if (!v || typeof v !== 'object') return null;
-	const { id, pitch, start, duration, velocity } = v;
+	const { id, pitch, start, duration, velocity, muted } = v;
 	if (!isId(id) || !isInt(pitch, LOWEST_PITCH, HIGHEST_PITCH) || !isInt(start, 0, MAX_TICK)) return null;
 	if (!isInt(duration, 1, MAX_TICK) || !isNum(velocity, 0, 1)) return null;
-	return { id, pitch, start, duration, velocity };
+	return { id, pitch, start, duration, velocity, ...(muted === true && { muted }) };
 }
 
 function parseTrack(v: any): Track | null {

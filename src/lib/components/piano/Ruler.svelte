@@ -3,15 +3,29 @@
 	import { PPQ } from '#lib/piano/types.ts';
 	import { snap, tickToX, xToTick } from '#lib/piano/view.ts';
 
-	/** The trackline: bar numbers, and the cursor playback starts from. Click or drag to move it. */
-	let { cursor = $bindable(), width, bars }: { cursor: number; width: number; bars: number } = $props();
+	/**
+	 * The trackline: bar numbers, the playhead (black) and the start mark (blue) that Play starts
+	 * from. Pressing the trackline plays from there; double-clicking it, or dragging the start mark,
+	 * moves the start mark.
+	 */
+	let {
+		start = $bindable(),
+		position,
+		width,
+		bars,
+		onseek
+	}: {
+		start: number;
+		position: number;
+		width: number;
+		bars: number;
+		onseek: (tick: number) => void;
+	} = $props();
 
 	let el: HTMLDivElement;
 	let dragging = false;
 
-	function seek(e: PointerEvent) {
-		cursor = Math.max(0, snap(xToTick(e.clientX - el.getBoundingClientRect().left)));
-	}
+	const tickAt = (e: MouseEvent) => Math.max(0, snap(xToTick(e.clientX - el.getBoundingClientRect().left)));
 </script>
 
 <div
@@ -20,24 +34,33 @@
 	style:width="{width}px"
 	style:--bar="{tickToX(TICKS_PER_BAR)}px"
 	style:--beat="{tickToX(PPQ)}px"
-	onpointerdown={(e) => {
-		if (e.button !== 0) return;
-		dragging = true;
-		el.setPointerCapture(e.pointerId);
-		seek(e);
-	}}
-	onpointermove={(e) => dragging && seek(e)}
-	onpointerup={() => (dragging = false)}
-	onpointercancel={() => (dragging = false)}
-	role="slider"
-	aria-label="Playback start"
-	aria-valuenow={cursor}
-	tabindex="-1"
+	onpointerdown={(e) => e.button === 0 && onseek(tickAt(e))}
+	ondblclick={(e) => (start = tickAt(e))}
+	role="presentation"
 >
 	{#each { length: bars }, i (i)}
 		<span class="bar" style:left="{tickToX(i * TICKS_PER_BAR)}px">{i + 1}</span>
 	{/each}
-	<div class="cursor" style:left="{tickToX(cursor)}px"></div>
+	<div class="mark position" style:left="{tickToX(position)}px"></div>
+	<div
+		class="mark start"
+		style:left="{tickToX(start)}px"
+		onpointerdown={(e) => {
+			if (e.button !== 0) return;
+			// Grabbing the mark mustn't also seek.
+			e.stopPropagation();
+			dragging = true;
+			e.currentTarget.setPointerCapture(e.pointerId);
+		}}
+		onpointermove={(e) => dragging && (start = tickAt(e))}
+		onpointerup={() => (dragging = false)}
+		onpointercancel={() => (dragging = false)}
+		role="slider"
+		aria-label="Play from"
+		aria-valuenow={start}
+		tabindex="-1"
+		title="Play starts here — drag to move, or double-click the trackline"
+	></div>
 </div>
 
 <style>
@@ -67,15 +90,29 @@
 		color: var(--muted);
 		pointer-events: none;
 	}
-	.cursor {
+	/* A wide, full-height box (easy to grab) with the arrow drawn at its bottom. */
+	.mark {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		width: 16px;
+		margin-left: -8px;
+	}
+	.mark::after {
+		content: '';
 		position: absolute;
 		bottom: 0;
-		width: 0;
-		height: 0;
-		margin-left: -6px;
+		left: 2px;
 		border: 6px solid transparent;
-		border-top: 9px solid var(--text);
+		border-top: 9px solid var(--mark-color);
 		border-bottom: 0;
+	}
+	.position {
+		--mark-color: var(--position-mark);
 		pointer-events: none;
+	}
+	.start {
+		--mark-color: var(--start-mark);
+		cursor: ew-resize;
 	}
 </style>

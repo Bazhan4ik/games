@@ -8,8 +8,9 @@ export const RULER_HEIGHT = 28;
 /** Grid resolution: one column is a sixteenth note. */
 export const SNAP = PPQ / 4;
 export const COLUMN_WIDTH = 22;
-/** Length of a freshly placed note: an eighth. */
-export const DEFAULT_LENGTH = SNAP * 2;
+/** Length of a freshly placed note, in columns, until changed in the editor: a half note. */
+export const DEFAULT_NOTE_COLUMNS = 8;
+export const MAX_NOTE_COLUMNS = 64;
 /** Empty bars kept after the last note, so there's always room to keep writing. */
 export const TRAILING_BARS = 4;
 export const MIN_BARS = 16;

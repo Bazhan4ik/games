@@ -5,40 +5,44 @@
 <script lang="ts">
 	import { MAX_TITLE } from '#lib/piano/composition.ts';
 	import { MAX_BPM, MIN_BPM, formatPosition } from '#lib/piano/timing.ts';
+	import { MAX_NOTE_COLUMNS } from '#lib/piano/view.ts';
 
-	/** Controls pane: back link, title, play/pause, position, tempo, save. */
+	/** Controls pane: playback and tempo, then actions on the selected notes; title and save on the right. */
 	let {
 		title = $bindable(),
 		bpm = $bindable(),
+		noteLength = $bindable(),
 		playing,
 		position,
+		selection,
+		allSilenced,
 		saveState,
 		ontoggle,
+		ondelete,
+		onsilence,
 		onsave
 	}: {
 		title: string;
 		bpm: number;
+		/** Length of newly placed notes, in grid columns. */
+		noteLength: number;
 		playing: boolean;
 		/** Tick shown in the position readout. */
 		position: number;
+		/** Number of selected notes. */
+		selection: number;
+		/** Every selected note is silenced, so the button un-silences. */
+		allSilenced: boolean;
 		saveState: SaveState;
 		ontoggle: () => void;
+		ondelete: () => void;
+		onsilence: () => void;
 		onsave: () => void;
 	} = $props();
-
-	const SAVE_LABEL: Record<SaveState, string> = {
-		saved: 'Saved',
-		unsaved: 'Unsaved changes',
-		saving: 'Saving…',
-		error: 'Couldn’t save'
-	};
 </script>
 
 <div class="transport">
-	<a class="back" href="/piano" aria-label="All compositions">←</a>
-	<input class="title" bind:value={title} placeholder="Untitled" maxlength={MAX_TITLE} aria-label="Title" />
-
-	<div class="playback">
+	<div class="group">
 		<button class="play" onclick={ontoggle} aria-label={playing ? 'Pause' : 'Play'} title="Play / pause (Space)">
 			{#if playing}
 				<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" /><rect x="9.5" y="2" width="3.5" height="12" /></svg>
@@ -62,57 +66,60 @@
 			/>
 			BPM
 		</label>
+
+		<span class="divider" aria-hidden="true"></span>
+
+		<button class="tool" onclick={ondelete} disabled={!selection} title="Delete selected notes (Backspace)">Delete</button>
+		<button class="tool" onclick={onsilence} disabled={!selection} title="Silence or unsilence selected notes">
+			{allSilenced ? 'Unsilence' : 'Silence'}
+		</button>
+
+		<span class="divider" aria-hidden="true"></span>
+
+		<label class="field" title="Length of new notes, in grid columns">
+			Note length
+			<input
+				type="number"
+				min="1"
+				max={MAX_NOTE_COLUMNS}
+				value={noteLength}
+				onchange={(e) => {
+					const v = Math.round(e.currentTarget.valueAsNumber);
+					if (v >= 1 && v <= MAX_NOTE_COLUMNS) noteLength = v;
+					e.currentTarget.value = String(noteLength);
+				}}
+			/>
+		</label>
+		{#if selection}<span class="count">{selection} selected</span>{/if}
 	</div>
 
-	<div class="save">
-		<span class={['status', saveState]}>{SAVE_LABEL[saveState]}</span>
-		<button onclick={onsave} disabled={saveState === 'saving' || saveState === 'saved'} title="Save (⌘S)">Save</button>
+	<div class="group">
+		{#if saveState === 'error'}<span class="error">Couldn’t save</span>{/if}
+		<input class="title" bind:value={title} placeholder="Untitled" maxlength={MAX_TITLE} aria-label="Title" />
+		<button class="save" onclick={onsave} disabled={saveState === 'saved' || saveState === 'saving'} title="Save (⌘S)">
+			{saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : 'Save'}
+		</button>
 	</div>
 </div>
 
 <style>
 	.transport {
-		display: grid;
-		grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+		display: flex;
 		align-items: center;
-		gap: 16px;
+		justify-content: space-between;
+		gap: 24px;
 		height: 56px;
 		padding: 0 16px;
 		flex-shrink: 0;
 		border-bottom: 1px solid var(--tile-border);
 	}
-	.back {
-		font-size: 1.25rem;
-		color: var(--muted);
-		text-decoration: none;
-	}
-	.back:hover {
-		color: var(--text);
-	}
-	.title {
-		min-width: 0;
-		max-width: 320px;
-		padding: 6px 8px;
-		border: 1px solid transparent;
-		border-radius: 4px;
-		font: inherit;
-		font-family: Georgia, 'Times New Roman', serif;
-		font-size: 1.15rem;
-		font-weight: 700;
-		color: inherit;
-		background: none;
-	}
-	.title:hover,
-	.title:focus {
-		border-color: var(--tile-border);
-		outline: none;
-	}
-
-	.playback {
+	.group {
 		display: flex;
 		align-items: center;
-		gap: 16px;
+		gap: 12px;
+		min-width: 0;
 	}
+
 	.play {
 		display: grid;
 		place-items: center;
@@ -138,14 +145,19 @@
 		font-size: 1.1rem;
 		font-variant-numeric: tabular-nums;
 	}
-	.bpm {
+	.bpm,
+	.field {
 		display: flex;
 		align-items: center;
 		gap: 6px;
 		font-size: 0.8rem;
 		color: var(--muted);
 	}
-	.bpm input {
+	.field {
+		white-space: nowrap;
+	}
+	.bpm input,
+	.field input {
 		width: 4em;
 		padding: 4px 6px;
 		border: 1px solid var(--tile-border);
@@ -156,20 +168,63 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	.save {
-		display: flex;
-		align-items: center;
-		justify-content: flex-end;
-		gap: 12px;
+	.divider {
+		width: 1px;
+		height: 24px;
+		margin: 0 4px;
+		background: var(--tile-border);
 	}
-	.status {
+	.tool {
+		padding: 6px 12px;
+		border: 1px solid var(--tile-border-filled);
+		border-radius: 4px;
+		background: #fff;
+		color: var(--text);
+		font: inherit;
+		font-size: 0.85rem;
+		cursor: pointer;
+	}
+	.tool:hover:not(:disabled) {
+		background: #f6f7f8;
+	}
+	.tool:disabled {
+		border-color: var(--tile-border);
+		color: var(--key-bg);
+		cursor: default;
+	}
+	.count {
 		font-size: 0.8rem;
 		color: var(--muted);
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
 	}
-	.status.error {
+
+	.title {
+		width: 240px;
+		min-width: 0;
+		padding: 6px 8px;
+		border: 1px solid transparent;
+		border-radius: 4px;
+		font: inherit;
+		font-family: Georgia, 'Times New Roman', serif;
+		font-size: 1.15rem;
+		font-weight: 700;
+		text-align: right;
+		color: inherit;
+		background: none;
+	}
+	.title:hover,
+	.title:focus {
+		border-color: var(--tile-border);
+		outline: none;
+	}
+	.error {
+		font-size: 0.8rem;
 		color: var(--lost);
+		white-space: nowrap;
 	}
-	.save button {
+	.save {
+		min-width: 5.5em;
 		padding: 8px 18px;
 		border: 0;
 		border-radius: 4px;
@@ -179,9 +234,13 @@
 		font-weight: 700;
 		cursor: pointer;
 	}
-	.save button:disabled {
-		background: var(--key-bg);
-		color: var(--muted);
+	.save:hover:not(:disabled) {
+		background: #5c9a56;
+	}
+	/* Nothing to save: the same green, washed out. */
+	.save:disabled {
+		background: #cfe3cc;
+		color: #7fa67a;
 		cursor: default;
 	}
 </style>

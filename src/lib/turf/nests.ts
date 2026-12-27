@@ -1,0 +1,129 @@
+import { PLOT } from './config.ts';
+import { pick, seeded } from './random.ts';
+import type { Bag } from './resources.ts';
+import type { Nest } from './types.ts';
+import type { UnitId } from './units.ts';
+
+/** Where enemies come from. A nest sends a party to your base again and again, until it's destroyed. */
+export interface NestDef {
+	name: string;
+	/** Occupies size × size tiles. All of them the same, see `survey`. */
+	size: number;
+	/** No gnomes, but animals or worse. */
+	wild?: true;
+	/** Strength at rank 1. */
+	hp: number;
+	/** Who lives there, and how much of a party's budget each one takes. */
+	sends: { type: UnitId; cost: number }[];
+	/** Comes along with every so many parties, on top of the budget. */
+	boss?: { type: UnitId; every: number };
+	/** Seconds between parties. */
+	every: number;
+	/** How far from home it's first found, in plots. */
+	from: number;
+	/** At most one on a plot. */
+	alone?: true;
+	/** Gems inside, on top of one per rank. */
+	gems: number;
+}
+
+/** Add a nest: describe it here and draw it in render/nests.ts. New land picks it up by itself, if it's `wild`; for why it has to be, see `moveIn` in land.ts. */
+export const NESTS = {
+	burrow: {
+		name: 'Gnome burrow',
+		size: 3, hp: 1500, every: 150, from: 1, gems: 1,
+		sends: [{ type: 'grunt', cost: 1 }, { type: 'sneak', cost: 1.6 }]
+	},
+	molehill: {
+		name: 'Molehill',
+		size: 3, hp: 1700, every: 170, from: 1, gems: 1,
+		sends: [{ type: 'mole', cost: 2 }, { type: 'grunt', cost: 1 }]
+	},
+	yard: {
+		name: 'Barrow yard',
+		size: 3, hp: 2200, every: 190, from: 1, gems: 2,
+		sends: [{ type: 'barrow', cost: 3 }, { type: 'grunt', cost: 1 }]
+	},
+	mast: {
+		name: 'Balloon mast',
+		size: 3, hp: 2000, every: 180, from: 2, gems: 2,
+		sends: [{ type: 'balloon', cost: 2.6 }, { type: 'sneak', cost: 1.6 }]
+	},
+	court: {
+		name: 'King’s court',
+		size: 3, hp: 6000, every: 220, from: 3, alone: true, gems: 6,
+		sends: [{ type: 'grunt', cost: 1 }, { type: 'barrow', cost: 3 }],
+		boss: { type: 'king', every: 3 }
+	},
+	den: {
+		name: 'Wolf den',
+		size: 3, hp: 1600, every: 160, from: 1, wild: true, gems: 1,
+		sends: [{ type: 'wolf', cost: 1.2 }, { type: 'bear', cost: 3.4 }]
+	},
+	rookery: {
+		name: 'Rookery',
+		size: 3, hp: 1400, every: 150, from: 1, wild: true, gems: 1,
+		sends: [{ type: 'crow', cost: 1 }]
+	},
+	pool: {
+		name: 'Slime pool',
+		size: 3, hp: 1700, every: 170, from: 1, wild: true, gems: 1,
+		sends: [{ type: 'slime', cost: 2 }, { type: 'blob', cost: 0.7 }]
+	},
+	cave: {
+		name: 'Troll cave',
+		size: 3, hp: 2400, every: 200, from: 2, wild: true, gems: 2,
+		sends: [{ type: 'troll', cost: 3.4 }, { type: 'wolf', cost: 1.2 }]
+	},
+	graveyard: {
+		name: 'Old graveyard',
+		size: 3, hp: 2000, every: 180, from: 2, wild: true, gems: 2,
+		sends: [{ type: 'ghost', cost: 1.8 }, { type: 'crow', cost: 1 }]
+	}
+} satisfies Record<string, NestDef>;
+
+export type NestId = keyof typeof NESTS;
+export const NEST_IDS = Object.keys(NESTS) as NestId[];
+export const nestDef = (id: NestId): NestDef => NESTS[id];
+
+/** A nest that's left alone gains a rank every this many seconds, a few times. */
+export const GROWS_EVERY = 1200;
+export const GROWS_BY = 3;
+/** Seconds between opening a plot and the first visit. */
+export const FIRST_PARTY = 180;
+/** No more than this out and about from one nest. */
+export const MOST_OUT = 14;
+/** Nor than this altogether, however much land there is. */
+export const MOST_ABOUT = 160;
+
+export const rankOf = (n: Nest) => n.rank + Math.min(GROWS_BY, Math.floor(n.age / GROWS_EVERY));
+export const nestHp = (n: Nest) => Math.round(nestDef(n.type).hp * (1 + 0.6 * (rankOf(n) - 1)));
+/** What's in it for whoever destroys it, apart from what it stole. Gnomes have as many hats as gems. */
+export function insideOf(n: Nest): Bag {
+	const { gems, wild } = nestDef(n.type);
+	const each = gems + rankOf(n);
+	return wild ? { gems: each } : { gems: each, hats: each };
+}
+export const middleOfNest = (n: Nest) => ({ x: n.x + nestDef(n.type).size / 2, y: n.y + nestDef(n.type).size / 2 });
+/** Whoever comes from a higher rank takes more beating. */
+export const toughness = (n: Nest) => 1 + 0.15 * (rankOf(n) - 1);
+export const isOnPlot = (n: Nest, p: { x: number; y: number }) => Math.floor(n.x / PLOT) === p.x && Math.floor(n.y / PLOT) === p.y;
+
+/** Who comes next. */
+export function party(seed: number, n: Nest): UnitId[] {
+	const { sends, boss } = nestDef(n.type);
+	const random = seeded(seed + n.id * 7919 + n.sent * 104729);
+	const cheapest = sends.reduce((a, b) => (a.cost < b.cost ? a : b));
+	const types: UnitId[] = [];
+	let budget = 0.5 + rankOf(n) * 1.5;
+	// Something typical of the nest first, then whatever still fits.
+	let next: (typeof sends)[number] | undefined = budget >= sends[0].cost ? sends[0] : cheapest;
+	while (next) {
+		types.push(next.type);
+		budget -= next.cost;
+		const fits = sends.filter((s) => s.cost <= budget);
+		next = fits.length ? pick(random, fits) : undefined;
+	}
+	if (boss && (n.sent + 1) % boss.every === 0) types.push(boss.type);
+	return types;
+}

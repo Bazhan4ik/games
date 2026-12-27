@@ -14,7 +14,7 @@
 	<PlayerPicker />
 {:else}
 	<nav aria-label="Games">
-		{#each [{ href: '/wordle', name: 'Wordle', streak: data.streaks.wordle }, { href: '/pictionary', name: 'Pictionary', streak: data.streaks.pictionary }, { href: '/flags', name: 'Flags', streak: null }, { href: '/piano', name: 'Piano', streak: null }] as game (game.href)}
+		{#each [{ href: '/wordle', name: 'Wordle', streak: data.streaks.wordle }, { href: '/pictionary', name: 'Pictionary', streak: data.streaks.pictionary }, { href: '/flags', name: 'Flags', streak: null }, { href: '/piano', name: 'Piano', streak: null }, { href: '/turf', name: 'Turf', streak: null }] as game (game.href)}
 			<a href={game.href}>
 				<span class="name">{game.name}</span>
 				{#if game.streak}

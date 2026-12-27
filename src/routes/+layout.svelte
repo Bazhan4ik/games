@@ -25,9 +25,12 @@
 </svelte:head>
 
 <div class="shell">
-	<header>
-		<a href="/"><h1>{title}</h1></a>
-	</header>
+	<!-- Turf fills the whole window and has its own way back. -->
+	{#if !page.url.pathname.startsWith('/turf')}
+		<header>
+			<a href="/"><h1>{title}</h1></a>
+		</header>
+	{/if}
 	{@render children()}
 </div>
 
@@ -65,7 +68,7 @@
 		height: 100dvh;
 		overflow: hidden;
 	}
-	/* The piano editor is desktop-only and uses the whole window width. */
+	/* The piano editor (desktop only) and Turf use the whole window width. */
 	.shell:has(:global(.wide)) {
 		max-width: none;
 	}

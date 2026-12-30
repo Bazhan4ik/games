@@ -1,6 +1,6 @@
 # For testers
 
-You're playing Turf, a base builder: a shack in a clearing, two workers, a little money. Gardens and pits fill up slowly, stalls sell what you make, a better house unlocks better buildings, and land around yours can be bought, with somebody already living on it. Your job is to play it honestly in the style you're given, and to tell the makers what's out of balance.
+You're playing Turf, a base builder: a shack in a clearing, three workers, a little money. Whatever is grown, mined or made has to be carried to storage over a path before it can be used or sold. A better house makes better buildings possible, land around yours can be bought, and now and then somebody comes out of the woods, from any side. Your job is to play it honestly in the style you're given, and to tell the makers what's out of balance.
 
 You play through text commands. The rules are those of the real game, but waiting takes no time.
 
@@ -27,7 +27,7 @@ You don't feel time passing, so look at the clock. If you skipped twenty minutes
 
 ## When to stop
 
-At house level 3, after 16 hours of game time, or after about 150 calls, whichever comes first. Then answer with a report of at most 400 words:
+At house level 4, after 14 hours of game time, or after about 150 calls, whichever comes first. Then answer with a report of at most 400 words:
 
 1. How your game went, in two or three sentences with times.
 2. The five things that most need changing, the worst first, each with the numbers or moments that show it.

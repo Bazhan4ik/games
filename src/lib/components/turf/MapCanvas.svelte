@@ -1,10 +1,9 @@
 <script lang="ts">
-	import { buildingDef } from '#lib/turf/buildings.ts';
 	import type { Game } from '#lib/turf/game.svelte.ts';
 	import { Renderer } from '#lib/turf/render/renderer.ts';
 	import { isBuilding } from '#lib/turf/types.ts';
 
-	/** `ontap`: something on the map was tapped, or the bare ground. Not when that only collected something. */
+	/** `ontap`: something on the map was tapped, or the bare ground. */
 	let { game, ontap }: { game: Game; ontap: () => void } = $props();
 
 	/** Further than this from where it went down, a press is a drag. */
@@ -19,7 +18,6 @@
 	/** What the current gesture turned out to be. */
 	let gesture: 'press' | 'pan' | 'aim' | 'pinch' | null = null;
 	let start = { x: 0, y: 0 };
-	let lastTile = '';
 	const held = new Set<string>();
 	/** Pixels the map still has to slide up, to bring what was tapped out from under its panel. */
 	let slide = 0;
@@ -55,7 +53,7 @@
 			}
 
 			game.frame(seconds);
-			renderer.draw(game.sim, { selected: game.selected, placing: game.placing, calling: game.calling }, dt);
+			renderer.draw(game.sim, { selected: game.selected, row: game.row, placing: game.placing, calling: game.calling }, dt);
 			request = requestAnimationFrame(frame);
 		});
 		return () => {
@@ -70,20 +68,7 @@
 		return { x: e.clientX - box.left, y: e.clientY - box.top };
 	}
 
-	function aim(p: { x: number; y: number }) {
-		const m = renderer.camera.toMap(p.x, p.y);
-		game.aim(m.x, m.y);
-	}
-
-	/** While dragging out a row, places one on every tile the pointer comes by. */
-	function paint() {
-		const p = game.placing;
-		if (!p || p.moving || !buildingDef(p.type).repeat) return;
-		const tile = `${p.x},${p.y}`;
-		if (tile === lastTile) return;
-		lastTile = tile;
-		game.place();
-	}
+	const aim = (p: { x: number; y: number }) => game.aim(renderer.camera.toMap(p.x, p.y));
 
 	function onpointerdown(e: PointerEvent) {
 		game.sound.unlock();
@@ -92,14 +77,15 @@
 		pointers.set(e.pointerId, p);
 		if (pointers.size > 1) {
 			gesture = 'pinch';
+			game.anchor(null);
 			return;
 		}
 		start = p;
 		slide = 0;
-		lastTile = '';
 		gesture = 'press';
 		if (game.placing && e.button === 0) {
 			gesture = 'aim';
+			game.anchor(renderer.camera.toMap(p.x, p.y));
 			aim(p);
 		}
 	}
@@ -117,15 +103,8 @@
 			const spread = (a: { x: number; y: number }) => Math.hypot(a.x - other.x, a.y - other.y);
 			renderer.camera.pan((p.x - before.x) / 2, (p.y - before.y) / 2);
 			renderer.camera.zoomAt((p.x + other.x) / 2, (p.y + other.y) / 2, spread(p) / Math.max(1, spread(before)));
-		} else if (gesture === 'aim') {
-			// Fill in the tiles a fast drag skipped.
-			const steps = Math.max(1, Math.ceil(Math.hypot(p.x - before.x, p.y - before.y) / (12 * renderer.camera.zoom)));
-			const dragged = Math.hypot(p.x - start.x, p.y - start.y) > SLOP;
-			for (let i = 1; i <= steps; i++) {
-				aim({ x: before.x + ((p.x - before.x) * i) / steps, y: before.y + ((p.y - before.y) * i) / steps });
-				if (dragged) paint();
-			}
-		} else {
+		} else if (gesture === 'aim') aim(p);
+		else {
 			if (gesture === 'press' && Math.hypot(p.x - start.x, p.y - start.y) > SLOP) gesture = 'pan';
 			if (gesture === 'pan') renderer.camera.pan(p.x - before.x, p.y - before.y);
 		}
@@ -134,21 +113,20 @@
 
 	function onpointerup(e: PointerEvent) {
 		if (!pointers.delete(e.pointerId)) return;
-		if (gesture === 'aim' && e.type === 'pointerup') {
-			// The last tile of a row was already placed on the way.
-			if (!lastTile) game.place();
+		if (gesture === 'aim') {
+			if (e.type === 'pointerup') game.place();
+			else game.anchor(null);
 		} else if (gesture === 'press' && e.type === 'pointerup') {
 			if (game.placing) game.cancel();
 			else {
 				const { thing, sign } = renderer.pick(game.sim, start.x, start.y);
 				if (game.calling) game.callFrom(thing);
-				else if (sign === 'ripe' && thing && isBuilding(thing)) game.collect(thing);
 				else if (sign === 'crew' && thing && isBuilding(thing)) {
 					ontap();
 					game.callFor(thing);
 				} else {
 					ontap();
-					game.tap(thing);
+					game.select(thing);
 					const { width, height } = renderer.camera;
 					if (game.selected && width < NARROW) slide = Math.max(0, start.y - height * 0.3);
 				}

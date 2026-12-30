@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { BuildingId } from '#lib/turf/buildings.ts';
-	import { drawThumbnail } from '#lib/turf/render/renderer.ts';
+	import { drawThumbnail } from '#lib/turf/render/buildings.ts';
 
 	let { type, level = 1, size = 84 }: { type: BuildingId; level?: number; size?: number } = $props();
 </script>

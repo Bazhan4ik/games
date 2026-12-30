@@ -1,20 +1,26 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
 	import Effort from './Effort.svelte';
 	import Icon from './Icon.svelte';
 	import InfoButton from './InfoButton.svelte';
 	import Price from './Price.svelte';
 	import Thumb from './Thumb.svelte';
-	import { buildingDef, levelDef, newAt, TOP_LEVEL, sizeAt, type BuildingId } from '#lib/turf/buildings.ts';
+	import { buildable, buildingDef, CATEGORIES, levelDef, sizeAt, type BuildingId, type Category } from '#lib/turf/buildings.ts';
+	import { canBuild } from '#lib/turf/construction.ts';
 	import { describe, purpose, tiles } from '#lib/turf/describe.ts';
 	import type { Game } from '#lib/turf/game.svelte.ts';
 
-	let { game, onpick, onclose }: { game: Game; onpick: (type: BuildingId, level: number) => void; onclose: () => void } = $props();
+	let { game, category = $bindable(), onpick, onclose }: { game: Game; category: Category; onpick: (type: BuildingId) => void; onclose: () => void } = $props();
 
-	const world = untrack(() => game.sim.state.type);
-	const LEVELS = Array.from({ length: TOP_LEVEL }, (_, i) => i + 1).filter((n) => newAt(n, world).length);
-	/** Opens at the newest things that could be built, if there's enough to pay for them. */
-	let level = $state(untrack(() => LEVELS.findLast((n) => newAt(n, world).some((id) => [null, 'Too expensive'].includes(game.sim.canBuild(id, n)))) ?? LEVELS[0]));
+	/** What can be built in this world, and what the next level brings. What's after that is a surprise. */
+	const all = $derived(
+		buildable(game.sim.state.type)
+			.map((id) => ({ id, def: levelDef(id, 1)!, category: buildingDef(id).category }))
+			.filter(({ def }) => def.from <= game.view.level + 1)
+			.sort((a, b) => a.def.from - b.def.from)
+	);
+	const tabs = $derived((Object.keys(CATEGORIES) as Category[]).filter((c) => all.some((b) => b.category === c)));
+	/** Not every world has something of every kind. */
+	const tab = $derived(tabs.includes(category) ? category : tabs[0]);
 
 	/** The building that's being explained, and where on the screen its card is. */
 	let about = $state<{ id: BuildingId; middle: number } | null>(null);
@@ -30,24 +36,25 @@
 		}
 	}
 
-	const locked = $derived(level > game.view.level);
 	const items = $derived.by(() => {
-		const { stores } = game.view;
+		const { purse, level } = game.view;
 		const { sim } = game;
-		return newAt(level, world).map((id) => ({
-			id,
-			def: levelDef(id, level)!,
-			cost: sim.cost(id, level),
-			stores,
-			have: sim.state.buildings.filter((b) => b.type === id && b.level === level).length,
-			can: !sim.canBuild(id, level)
-		}));
+		return all
+			.filter((b) => b.category === tab)
+			.map(({ id, def }) => ({
+				id,
+				def,
+				purse,
+				locked: def.from > level,
+				have: sim.state.buildings.filter((b) => b.type === id).length,
+				can: !canBuild(sim, id)
+			}));
 	});
 </script>
 
 <section class="catalogue" aria-label="Build" bind:clientWidth={width}>
 	{#if about}
-		{@const def = levelDef(about.id, level)!}
+		{@const def = levelDef(about.id, 1)!}
 		<div class="about" style:left="{left}px" style:width="{ABOUT_WIDTH}px" role="status">
 			<strong>{def.name}</strong>
 			<p>{buildingDef(about.id).about}</p>
@@ -55,30 +62,34 @@
 				{#each Object.entries(describe(def)) as [label, value] (label)}
 					<div><dt>{label}</dt><dd>{value}</dd></div>
 				{/each}
-				<div><dt>Size</dt><dd>{tiles(sizeAt(about.id, level))}</dd></div>
+				<div><dt>Size</dt><dd>{tiles(sizeAt(about.id, 1))}</dd></div>
 			</dl>
 		</div>
 	{/if}
 	<header>
 		<div class="tabs">
-			{#each LEVELS as n (n)}
-				<button aria-pressed={level === n} class={{ later: n > game.view.level }} onclick={() => ((level = n), (about = null))}>Level {n}</button>
+			{#each tabs as id (id)}
+				<button aria-pressed={tab === id} onclick={() => ((category = id), (about = null))}>{CATEGORIES[id]}</button>
 			{/each}
 		</div>
 		<button class="close" onclick={onclose}>Close</button>
 	</header>
 	<ul onscroll={() => (about = null)}>
-		{#each items as { id, def, cost, stores, have, can } (id)}
+		{#each items as { id, def, purse, locked, have, can } (id)}
 			<li>
-				<button class={['item', { locked }]} disabled={!can} onclick={() => onpick(id, level)}>
+				<button class={['item', { locked }]} disabled={!can} onclick={() => onpick(id)}>
 					<strong>{def.name}</strong>
 					<span class="picture">
-						<Thumb type={id} {level} size={80} />
-						<span class="purpose">{#each purpose(id, level) as icon (icon)}<Icon id={icon} size={18} />{/each}</span>
+						<Thumb type={id} size={80} />
+						<span class="purpose">{#each purpose(id, 1) as icon (icon)}<Icon id={icon} size={18} />{/each}</span>
 						{#if have}<span class="count"><span class="hidden">You have </span>{have}</span>{/if}
 					</span>
-					<Price bag={cost} {stores} />
-					<Effort seconds={def.seconds} builders={def.builders} />
+					{#if locked}
+						<span class="level">Level {def.from}</span>
+					{:else}
+						<Price bag={def.cost} stores={purse} />
+						<Effort seconds={def.seconds} builders={def.builders} />
+					{/if}
 				</button>
 				<div class="info"><InfoButton name={def.name} open={about?.id === id} onclick={(e) => explain(id, e.currentTarget)} /></div>
 			</li>
@@ -157,9 +168,6 @@
 	}
 	.tabs button {
 		flex-shrink: 0;
-	}
-	.tabs .later {
-		font-weight: 400;
 	}
 	.tabs button[aria-pressed='true'] {
 		background: #e4f0de;
@@ -241,6 +249,9 @@
 		line-height: 1.4;
 		text-align: center;
 		font-variant-numeric: tabular-nums;
+	}
+	.level {
+		font-size: 0.85rem;
 	}
 	.item > :global(.price) {
 		margin-bottom: auto;

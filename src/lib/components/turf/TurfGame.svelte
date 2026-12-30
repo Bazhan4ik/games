@@ -7,31 +7,34 @@
 	import Inspector from './Inspector.svelte';
 	import MapCanvas from './MapCanvas.svelte';
 	import Price from './Price.svelte';
-	import { buildingDef, levelDef, sizeAt, type BuildingId } from '#lib/turf/buildings.ts';
+	import { buildingDef, levelDef, type BuildingId, type Category } from '#lib/turf/buildings.ts';
 	import { Game } from '#lib/turf/game.svelte.ts';
 	import { centerOf } from '#lib/turf/grid.ts';
 	import { isBuilding, type Building, type Prop } from '#lib/turf/types.ts';
 	import type { WorldId } from '#lib/turf/worlds/index.ts';
+	import type { Stored } from '#lib/turf/store.ts';
 	import type { Player } from '#lib/players.ts';
 
-	/** Browser only: the base lives in this browser's storage. */
-	let { player }: { player: Player } = $props();
+	/** Browser only. `player` is whose base it is, and `base` how it was last saved, wherever that was. `visiting`: it's not yours. */
+	let { player, base, visiting = false }: { player: Player; base: Stored; visiting?: boolean } = $props();
 
-	const game = new Game(untrack(() => player));
+	const game = new Game(untrack(() => player), untrack(() => base), untrack(() => !visiting));
 	onMount(() => () => game.destroy());
 
 	let map: MapCanvas;
 	let browsing = $state(false);
+	/** The tab of the build menu that was open last. */
+	let category = $state<Category>('resources');
 
 	const view = $derived(game.view);
-	const notice = $derived(game.unsaved ? 'Can’t save: this browser’s storage is full or blocked.' : game.notice);
+	const notice = $derived(game.unsaved ? 'No connection. Saved on this device only.' : game.notice);
 
-	function pick(type: BuildingId, level: number) {
+	function pick(type: BuildingId) {
 		browsing = false;
-		game.startBuilding(type, level, map.middle());
+		game.startBuilding(type, map.middle());
 		// Its place may be far from what's on screen.
-		const half = sizeAt(type, level) / 2;
-		if (buildingDef(type).on && game.placing) map.show(game.placing.x + half, game.placing.y + half);
+		const spot = game.placing?.spots[0];
+		if (buildingDef(type).on && spot) map.show(spot.x + 1, spot.y + 1);
 	}
 
 	function show(thing: Building | Prop) {
@@ -47,38 +50,44 @@
 	}
 
 	function browse() {
+		if (!game.mine) return;
 		game.placing = null;
 		game.select(null);
 		browsing = !browsing;
 	}
 
 	function onkeydown(e: KeyboardEvent) {
-		if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+		if (e.target instanceof HTMLInputElement || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
 		if (e.key === 'Escape') {
 			if (browsing) browsing = false;
 			else game.cancel();
 		}
 		if (e.key === 'b') browse();
-		if (e.key === 'c') game.collectAll();
 	}
 </script>
 
-<svelte:window {onkeydown} onpagehide={() => game.save()} onpointerdown={() => game.sound.unlock()} />
+<svelte:window {onkeydown} onpagehide={() => (game.keep(), game.save())} onpointerdown={() => game.sound.unlock()} />
 <svelte:document onvisibilitychange={() => document.hidden && game.save()} />
 
 <div class="turf fill wide">
 	<MapCanvas bind:this={map} {game} ontap={() => (browsing = false)} />
-	<Hud {game} busy={browsing || !!view.selected} onshow={show} onvisit={visit} />
+	<Hud {game} {player} busy={browsing || !!view.selected} onshow={show} onvisit={visit} />
 
-	{#if game.replaced}
+	{#if game.elsewhere}
 		<div class="center">
-			<Card title="A new start" button="Start digging" onclose={() => (game.replaced = false)}>
-				<p>Turf has changed too much to go on with your old base.</p>
+			<Card title="You’re playing somewhere else" button="Play here" onclose={() => location.reload()}>
+				<p>Your base is open on another device or in another tab.</p>
 			</Card>
 		</div>
 	{:else if game.fall}
 		<div class="center">
 			<Fallen fall={game.fall} onclose={() => (game.fall = null)} />
+		</div>
+	{:else if game.made}
+		<div class="center">
+			<Card title="While you were away" button="Carry on" onclose={() => (game.made = null)}>
+				<p><Price bag={game.made} plus /></p>
+			</Card>
 		</div>
 	{/if}
 
@@ -88,7 +97,7 @@
 			{@const { name } = levelDef(game.placing.type, game.placing.level)!}
 			{@const row = buildingDef(game.placing.type).repeat && !game.placing.moving}
 			<div class="bar">
-				<p><strong>{name}</strong></p>
+				<p><strong>{name}</strong>{#if !game.placing.moving}<Price bag={game.price} stores={view.purse} />{/if}</p>
 				<button onclick={() => game.cancel()}>{row ? 'Done' : 'Cancel'}</button>
 			</div>
 		{:else if view.calling}
@@ -98,15 +107,16 @@
 				<button onclick={() => game.cancel()}>Cancel</button>
 			</div>
 		{:else if browsing}
-			<Catalogue {game} onpick={pick} onclose={() => (browsing = false)} />
+			<Catalogue {game} bind:category onpick={pick} onclose={() => (browsing = false)} />
 		{:else if view.selected}
 			<div class="panel"><Inspector {game} /></div>
+		{:else if !game.mine}
+			<div class="bar"><p><strong>{player}’s base</strong></p></div>
 		{:else}
 			<div class="bar">
 				<button class="main" onclick={browse}>Build</button>
-				{#if view.gathers}<button disabled={!view.ripe} onclick={game.collectAll}>Collect all</button>{/if}
 				{#if view.ruins}
-					<button disabled={!view.canRebuild} onclick={game.rebuildAll}>Rebuild {view.ruins} <Price bag={view.ruinCost} stores={view.stores} /></button>
+					<button disabled={!view.canRebuild} onclick={game.rebuildAll}>Rebuild {view.ruins} <Price bag={view.ruinCost} stores={view.purse} /></button>
 				{/if}
 			</div>
 		{/if}
@@ -173,6 +183,9 @@
 		margin: 0 8px max(14px, env(safe-area-inset-bottom));
 	}
 	.bar p {
+		display: flex;
+		align-items: center;
+		gap: 12px;
 		margin: 0;
 		padding: 10px 14px;
 		border-radius: 8px;

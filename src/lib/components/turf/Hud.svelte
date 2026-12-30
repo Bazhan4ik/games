@@ -4,10 +4,11 @@
 	import type { Game } from '#lib/turf/game.svelte.ts';
 	import type { Building, Prop } from '#lib/turf/types.ts';
 	import { RESOURCES } from '#lib/turf/resources.ts';
+	import { opponentOf, type Player } from '#lib/players.ts';
 	import type { WorldId } from '#lib/turf/worlds/index.ts';
 
-	/** `busy`: a panel is open, so small screens need the room. */
-	let { game, busy = false, onshow, onvisit }: { game: Game; busy?: boolean; onshow: (thing: Building | Prop) => void; onvisit: (world: WorldId) => void } = $props();
+	/** `player` is whose base it is. `busy`: a panel is open, so small screens need the room. */
+	let { game, player, busy = false, onshow, onvisit }: { game: Game; player: Player; busy?: boolean; onshow: (thing: Building | Prop) => void; onvisit: (world: WorldId) => void } = $props();
 
 	/** The rest of the jobs is only counted. */
 	const LISTED = 5;
@@ -37,6 +38,12 @@
 			<span class="hidden">Workers busy</span>
 			<span class={['amount', { short: view.workers.short }]}>{view.workers.busy}/{view.workers.total}</span>
 		</li>
+		<li title="Day {view.clock.day}: {view.clock.night ? 'light' : 'dark'} in {duration(view.clock.left)}">
+			<Icon id={view.clock.night ? 'dark' : 'sun'} size={20} />
+			<span class="hidden">{view.clock.night ? 'Night' : 'Day'}, for another</span>
+			<span class="amount">{duration(view.clock.left)}</span>
+			<span class="room time" style:--share={view.clock.gone}></span>
+		</li>
 	</ul>
 
 	{#if view.worlds.length}
@@ -51,6 +58,10 @@
 	{/if}
 
 	<div class="corner">
+		<!-- Not loaded ahead of the click: by then it may have changed. -->
+		<a class="square whose" href={game.mine ? `/turf/${opponentOf(player)}` : '/turf'} data-sveltekit-preload-data="false">
+			{game.mine ? `${opponentOf(player)}’s base` : 'Your base'}
+		</a>
 		<a class="square" href="/" aria-label="All games" title="All games">
 			<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
 				<path d="M4 11.500L12 4.500l8 7M6.500 10v9.500h11V10" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" />
@@ -115,6 +126,7 @@
 		margin: 0;
 		padding: 6px 4px;
 		display: flex;
+		flex-wrap: wrap;
 		background: var(--bg);
 		border-radius: 8px;
 		box-shadow: 0 1px 3px rgb(20 30 20 / 0.28);
@@ -143,6 +155,9 @@
 		height: 3px;
 		border-radius: 2px;
 		background: linear-gradient(to right, #6aaa64 calc(var(--share) * 100%), var(--key-bg) 0);
+	}
+	.room.time {
+		background: linear-gradient(to right, #8b9094 calc(var(--share) * 100%), var(--key-bg) 0);
 	}
 	.room.full {
 		background: #d08a2a;
@@ -272,6 +287,14 @@
 		color: var(--text);
 		cursor: pointer;
 		box-shadow: 0 1px 3px rgb(20 30 20 / 0.28);
+	}
+	.whose {
+		width: auto;
+		padding: 0 14px;
+		font-size: 0.9rem;
+		font-weight: 700;
+		text-decoration: none;
+		white-space: nowrap;
 	}
 	.hidden {
 		position: absolute;

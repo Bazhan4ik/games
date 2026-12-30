@@ -9,4 +9,4 @@
 	<title>Turf · B vs S</title>
 </svelte:head>
 
-<TurfGame player={data.player} />
+<TurfGame player={data.player} base={data.base} />

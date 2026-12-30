@@ -1,8 +1,9 @@
+import type { BiomeId } from './biomes.ts';
 import type { BuildingId, ShotId } from './buildings.ts';
 import type { NestId } from './nests.ts';
 import type { SeamId } from './land.ts';
 import type { PropId } from './props.ts';
-import type { Bag, ResourceId, Stores } from './resources.ts';
+import type { Bag, GoodId, ResourceId } from './resources.ts';
 import type { UnitId } from './units.ts';
 import type { WorldId } from './worlds/index.ts';
 
@@ -24,7 +25,7 @@ export interface Building {
 	was?: Vec & { size: number };
 	level: number;
 	hp: number;
-	/** Produced, or earned by a stall, and waiting to be collected. */
+	/** Produced, or earned by a stall, and waiting to be taken to storage. */
 	stock: number;
 	/** Seconds of construction left, with every builder there; 0 when it's finished. */
 	work: number;
@@ -32,8 +33,10 @@ export interface Building {
 	span?: number;
 	/** Work has started. Before that a new building is only marked out, and an upgrade doesn't show. */
 	begun?: true;
-	/** It's being put up again somewhere else: out of action, but as strong as it was. */
-	moved?: true;
+	/** It's being put up again somewhere else: out of action, but as strong as it was. This is where it came from. */
+	moved?: Vec;
+	/** It was a wreck, and is being put back up. */
+	mends?: true;
 	/** Paid to go faster, until this job is done. It takes more workers, too. */
 	rush?: true;
 	/** Its turn for workers: lower goes first. */
@@ -44,21 +47,29 @@ export interface Building {
 	next?: number;
 	/** Wrecked: does nothing and doesn't block the way until its repair has started. */
 	ruined?: true;
-	/** Stalls: what's put out for sale, how much of it to hold back, and seconds until the next customer. */
-	sells?: ResourceId;
+	/** What it was put down on, and turns into: a path that's becoming a road stays a path until that's done. */
+	under?: { type: BuildingId; level: number };
+	/** Stalls: what's put out for sale, how much of it to leave in storage, and seconds until the next customer. */
+	sells?: GoodId;
 	keep?: number;
 	wait?: number;
-	/** Storage: the coal, steel and such in this one. Buildings that use those, and a `lift`: what's been brought in. */
+	/** What's in it: in storage, or brought here to be used or sold. */
 	goods?: Bag;
+	/** Lamps: seconds until the next coal. */
+	fuel?: number;
+	/** Stations: its trains take away what's in it. Without this others bring things here. */
+	sends?: true;
 	/** A `lift`: what's on its way up, or null for an empty one that's going back down. Absent while it waits at the bottom. */
 	cage?: { load: Bag | null; left: number };
 	/** The bottom of a `lift`: what shouldn't go up. */
-	stays?: ResourceId[];
+	stays?: GoodId[];
 	/** Where its carriers are, one entry for each; null for one who's in. */
 	trips?: (Trip | null)[];
+	/** Seconds since one of them last left. */
+	rest?: number;
 }
 
-/** Somebody on their way to a storage building and back. */
+/** Somebody on their way to a storage building and back, or a train. */
 export interface Trip {
 	/** The storage building. */
 	to: number;
@@ -66,9 +77,13 @@ export interface Trip {
 	seconds: number;
 	left: number;
 	back?: true;
+	/** The most that fits, and what's on board. */
+	room: number;
 	load: Bag;
 	/** What to bring back. */
-	fetch?: ResourceId;
+	fetch?: GoodId;
+	/** What it's going over, see `Way.rank`: that decides what's used for it. */
+	rank: number;
 }
 
 /** Something in the ground, like coal: a square of tiles that only one kind of building can go on. Follows from the seed, like everything on new land. */
@@ -89,10 +104,6 @@ export interface Prop {
 	turn?: number;
 	/** Picks one of the prop's looks. */
 	variant: number;
-	/** What's in a statue, on top of what every statue gives. */
-	loot?: Bag;
-	/** Which gnome a statue was. */
-	was?: UnitId;
 }
 
 /** A square of PLOT × PLOT tiles, counted in plots from the first one. Can be negative. */
@@ -124,7 +135,7 @@ export interface Nest {
 /** Everything on the map that can be tapped. */
 export type Thing = Building | Prop | Nest | Seam | Plot;
 export const isBuilding = (t: Thing): t is Building => 'level' in t;
-export const isNest = (t: Thing): t is Nest => 'rank' in t;
+export const isNest = (t: Thing): t is Nest => 'stash' in t;
 export const isProp = (t: Thing): t is Prop => 'variant' in t;
 export const isSeam = (t: Thing): t is Seam => 'seam' in t;
 
@@ -138,22 +149,28 @@ export interface World {
 	units: Unit[];
 	/** Seconds of peace left after the House fell. */
 	truce: number;
+	/** Seconds until somebody comes out of the woods, and how often that has happened. */
+	raids: { next: number; sent: number };
 	buildings: Building[];
 	props: Prop[];
 }
 
-/** Everything that gets saved. Bump `version` and migrate in save.ts when the shape changes. */
+/** Everything that gets saved. When its shape changes, raise VERSION in save.ts, and bring over older ones there if that's possible. */
 export interface Save {
-	version: 4;
-	/** Decides what's on land that isn't open yet. */
+	version: 5;
+	/** Decides what the map is like, and what's on land that isn't open yet. */
 	seed: number;
-	/** What's yours in every world. Not what's `hauled`: that's in the storage buildings. */
-	stores: Stores;
+	/** The only thing that's yours wherever you are. The rest is in the storage buildings. */
+	coins: number;
+	/** Seconds since the first morning, which is also what time of day it is. */
+	time: number;
+	/** And how many of those somebody was playing: enemies get stronger by that. */
+	played: number;
 	/** The one you started in, and any you've found since. */
 	worlds: World[];
 	/** No two things have the same id, wherever they are. */
 	nextId: number;
-	/** Epoch ms up to which it has been played, to work out what grew while you were away. */
+	/** Epoch ms up to which it has been played, to work out what happened while you were away. */
 	savedAt: number;
 }
 
@@ -165,6 +182,13 @@ export interface Job {
 	hands: number;
 }
 
+/** Why a building isn't doing anything. In this order: the first one that's true is what has to be seen to. */
+export type Trouble =
+	| { is: 'crew' | 'dark' | 'power' | 'way' | 'full' | 'unsold' }
+	/** Has run out of something it can't go on without. `apart`: there is some, but in storage it isn't connected to. */
+	| { is: 'lacks'; what: GoodId; apart?: boolean };
+
+/** Who is doing what right now. */
 export interface Labour {
 	/** Everyone living here. */
 	total: number;
@@ -200,7 +224,7 @@ export interface Unit {
 	cooldown: number;
 	/** Underground: can't be hit. */
 	under: boolean;
-	/** Got what it came for and is on its way back to its nest. */
+	/** Got what it came for, or has had enough, and is on its way back to where it came from. */
 	leaving: boolean;
 	loot: Bag;
 	/** Free for `UnitDef.act`. */
@@ -209,8 +233,18 @@ export interface Unit {
 	face: 1 | -1;
 	moving: boolean;
 	sinceHit: number;
+	/** How strong it is for its kind, see strength.ts: it takes more of a beating, hits harder and is worth more. */
+	rank: number;
 	/** Nest it came from. */
 	nest?: number;
+	/** Or where in the woods it came from, where it sets foot on your land, and how many seconds it stays. */
+	from?: Vec;
+	via?: Vec;
+	stays?: number;
+	/** Not on your land yet, or not any more. */
+	outside?: true;
+	/** Stuck in tar: how many times slower, and for how many seconds. */
+	slow?: { by: number; left: number };
 }
 
 export interface Shot {
@@ -224,6 +258,9 @@ export interface Shot {
 	t: number;
 	damage: number;
 	splash?: number;
+	low?: true;
+	slows?: number;
+	leaps?: number;
 	/** Building a pot is dropped on. */
 	building?: number;
 	/** Nest it's aimed at. */
@@ -247,8 +284,8 @@ export interface Fall {
 /** Things worth seeing or hearing. The simulation only emits them; it never waits for anyone. */
 export type SimEvent =
 	| { type: 'placed' | 'started' | 'rushed' | 'finished' | 'wrecked' | 'removed'; building: Building }
-	| { type: 'collected'; x: number; y: number; resource: ResourceId; amount: number }
-	| { type: 'full'; x: number; y: number; resource: ResourceId }
+	/** Something was brought to storage. */
+	| { type: 'stored'; building: Building; from: Building; bag: Bag }
 	| { type: 'gained'; x: number; y: number; bag: Bag }
 	| { type: 'fired'; shot: ShotId; x: number; y: number; z: number }
 	| { type: 'landed'; shot: ShotId; x: number; y: number; z: number }
@@ -256,6 +293,9 @@ export type SimEvent =
 	| { type: 'stole'; x: number; y: number; bag: Bag }
 	| { type: 'beaten'; unit: Unit }
 	| { type: 'party' | 'smashed' | 'settled'; nest: Nest }
+	| { type: 'raid'; x: number; y: number; biome: BiomeId }
+	| { type: 'dusk' | 'dawn' }
+	| { type: 'zapped'; way: (Vec & { z: number })[] }
 	| { type: 'opened'; plot: Plot }
 	| { type: 'discovered'; world: WorldId }
 	| { type: 'fell'; fall: Fall }

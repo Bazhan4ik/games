@@ -1,4 +1,5 @@
 import { PLOT } from '../../config.ts';
+import type { Random } from '../../random.ts';
 import type { Plot } from '../../types.ts';
 import { project, type Pen } from '../iso.ts';
 
@@ -32,4 +33,18 @@ export function within(pen: Pen, draw: () => void) {
 	ctx.clip();
 	draw();
 	ctx.restore();
+}
+
+/** Blobs along one side of a plot, in the colour of what's next to it, so that the border isn't a straight line. */
+export function spill(pen: Pen, side: Plot, color: string, random: Random) {
+	for (let t = 0.3; t < PLOT - 0.2; t += 0.42) {
+		// Less of it near the corners, where other plots join in.
+		const middle = Math.min(1, Math.min(t, PLOT - t) / 1.6);
+		const r = (0.42 + random() * 0.5) * (0.5 + middle / 2);
+		const into = (random() * 0.95 - 0.25) * middle;
+		const along = t + (random() - 0.5) * 0.4;
+		const [x, y] = side.x ? [side.x > 0 ? PLOT - into : into, along] : [along, side.y > 0 ? PLOT - into : into];
+		pen.disc(x, y, 0, r, color);
+		if (random() < 0.4) pen.disc(x - side.x * (0.9 + random() * 0.7), y - side.y * (0.9 + random() * 0.7), 0, 0.12 + random() * 0.16, color);
+	}
 }

@@ -10,8 +10,6 @@ export interface Pose {
 	loaded?: boolean;
 	/** Underground: only a mound shows. */
 	under?: boolean;
-	/** Turned to stone. */
-	stone?: boolean;
 }
 
 export type Points = [number, number][];

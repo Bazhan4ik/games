@@ -124,6 +124,9 @@ export function planks(pen: Pen, x: number, y: number, z: number, w: number, d: 
 	for (let i = gap; i < d - 0.05; i += gap) pen.line([[x + w, y + i, z], [x + w, y + i, z + h]], shade(color, -0.42), 1, 'butt');
 }
 
+/** The colour of whatever comes in lumps. */
+export const LUMPS: Partial<Record<ResourceId, string>> = { coal: '#33323c', clay: '#b7774f', iron: '#b0563a', copper: '#c4763f', sand: '#e3c98c' };
+
 /** What a stall has out for sale, in two rows on a table top that starts at x, y. */
 export function wares(pen: Pen, goods: ResourceId | undefined, x: number, y: number, z: number, count: number, gap = 0.28) {
 	for (let row = 0; row < 2; row++) for (let i = 0; i < count; i++) {
@@ -132,7 +135,13 @@ export function wares(pen: Pen, goods: ResourceId | undefined, x: number, y: num
 		if (goods === 'wood') log(pen, cx - 0.1, cy, z, 0.18, 0.05);
 		if (goods === 'stone') pen.box(cx - 0.08, cy - 0.07, z, 0.16, 0.14, 0.1 + ((i + row) % 2) * 0.04, STONE);
 		if (goods === 'steel') pen.box(cx - 0.1, cy - 0.05, z, 0.2, 0.1, 0.07 + ((i + row) % 2) * 0.05, '#a9b8cc');
-		if (goods === 'hats') pen.cone(cx, cy, z, 0.09, 0.26, '#d8392f');
+		if (goods === 'bricks') pen.box(cx - 0.1, cy - 0.06, z, 0.2, 0.12, 0.08 + ((i + row) % 2) * 0.08, '#b5563a');
+		if (goods === 'glass') pen.wallY(cy, cx - 0.09, cx + 0.09, z, z + 0.24, (i + row) % 2 ? '#bfe6ea' : '#a5d4da');
+		if (goods === 'water') pen.drum(cx, cy, z, 0.08, 0.14, '#8a5a34', 0.1, '#5fa8cf');
+		if (goods === 'parts') pen.wheel(cx, cy, z + 0.1, 0.1, 1, 0, (i + row) % 2 ? '#8fa0b8' : '#c98a1b');
+		if (goods === 'diamonds') pen.cone(cx, cy, z, 0.07, 0.14, '#8fe0f5');
+		const lump = goods && LUMPS[goods];
+		if (lump) pen.ball(cx, cy, z + 0.05, 0.09, lump, 0.8);
 	}
 }
 
@@ -162,11 +171,11 @@ export function bees(pen: Pen, time: number) {
 
 type Spot = [x: number, y: number, z: number];
 
-/** Places things around the middle of a 2 × 2 building that turns: how far forward, how far to the side, how high. */
-export const turned = (angle: number) => {
+/** Places things around the middle of a building that turns, `middle` tiles in: how far forward, how far to the side, how high. */
+export const turned = (angle: number, middle = 1) => {
 	const [dx, dy] = [Math.cos(angle), Math.sin(angle)];
 	return {
-		at: (forward: number, side: number, z: number): Spot => [1 + dx * forward - dy * side, 1 + dy * forward + dx * side, z],
+		at: (forward: number, side: number, z: number): Spot => [middle + dx * forward - dy * side, middle + dy * forward + dx * side, z],
 		dx,
 		dy,
 		/** Which side is nearer to us, so what's on it can be drawn last. */
@@ -197,4 +206,88 @@ export function crates(pen: Pen, x: number, y: number, count: number) {
 		pen.box(x + dx, y + dy, z, 0.32, 0.32, 0.3, '#c99a5e');
 		pen.line([[x + dx, y + dy + 0.32, z + 0.02], [x + dx + 0.32, y + dy + 0.32, z + 0.28]], DARK_WOOD, 1.6);
 	}
+}
+
+/** A pile of something that comes out of the ground, about a tile across. */
+export function heap(pen: Pen, x: number, y: number, color: string, glint: string, size = 1) {
+	const s = size;
+	pen.roundShadow(x, y, 0.36 * s);
+	for (const [dx, dy, r] of [[-0.16, -0.12, 0.16], [0.12, -0.16, 0.18], [-0.2, 0.12, 0.15], [0.2, 0.08, 0.16], [0, 0.18, 0.15]]) pen.ball(x + dx * s, y + dy * s, r * 0.45 * s, r * s, shade(color, dx * 0.3), 0.74);
+	pen.ball(x, y, 0.2 * s, 0.17 * s, shade(color, 0.06), 0.78);
+	for (const [dx, dy, z] of [[-0.05, 0.04, 0.3], [0.12, 0, 0.2], [-0.16, 0.1, 0.17], [0.04, 0.2, 0.12]]) pen.ball(x + dx * s, y + dy * s, z * s, 0.035, glint);
+}
+
+/** A brick chimney with two pale rings. */
+export function chimney(pen: Pen, x: number, y: number, h: number, r = 0.18, color = '#a4604c') {
+	pen.roundShadow(x, y, r);
+	pen.drum(x, y, 0, r, h, color, r * 0.68);
+	for (const z of [h * 0.84, h * 0.94]) pen.drum(x, y, z, r * 0.8, 0.08, '#e3d3b4');
+	pen.disc(x, y, h + 0.01, r * 0.46, '#2a2226');
+}
+
+/** Rows of bricks on the two sides of a box that can be seen. */
+export function courses(pen: Pen, x: number, y: number, z: number, w: number, d: number, h: number, color: string, gap = 0.14) {
+	for (let i = gap; i < h - 0.03; i += gap) pen.line([[x, y + d, z + i], [x + w, y + d, z + i], [x + w, y, z + i]], shade(color, -0.17), 0.8, 'butt');
+}
+
+/** A box of bricks. */
+export function bricks(pen: Pen, x: number, y: number, z: number, w: number, d: number, h: number, color: string) {
+	pen.box(x, y, z, w, d, h, color);
+	courses(pen, x, y, z, w, d, h, color);
+}
+
+/** A tall window with a round top, facing the lower left. */
+export function archY(pen: Pen, y: number, x: number, z: number, w: number, h: number, color = GLASS, rim = '#f3e6cc') {
+	const shape = (grow: number): Spot[] => [[x - grow, y, z - grow], [x + w + grow, y, z - grow], ...Array.from({ length: 9 }, (_, i): Spot => {
+		const a = (i / 8) * Math.PI;
+		return [x + w / 2 + Math.cos(a) * (w / 2 + grow), y, z + h - w / 2 + Math.sin(a) * (w / 2 + grow)];
+	})];
+	pen.face(shape(0.045), rim);
+	pen.face(shape(0), color);
+}
+
+/** A row of roofs like the teeth of a saw over a box, glass on their steep side. */
+export function sawRoof(pen: Pen, x: number, y: number, z: number, w: number, d: number, count: number, wall: string, roof = '#566176', glass = '#a9cdd6') {
+	const step = w / count;
+	for (let i = 0; i < count; i++) {
+		const [a, b] = [x + i * step, x + (i + 1) * step];
+		pen.face([[a, y + d, z], [b, y + d, z], [b, y + d, z + 0.52]], shade(wall, 0.06));
+		pen.face([[a, y - 0.04, z], [a, y + d + 0.06, z], [b, y + d + 0.06, z + 0.55], [b, y - 0.04, z + 0.55]], shade(roof, 0.2));
+		pen.wallX(b + 0.005, y, y + d, z + 0.02, z + 0.53, glass);
+		for (let t = 0.25; t < 1; t += 0.25) pen.line([[b + 0.01, y + d * t, z + 0.02], [b + 0.01, y + d * t, z + 0.53]], '#4a5568', 1.4, 'butt');
+	}
+}
+
+/** Bits thrown out of a fire, landing a little further on. */
+export function sparks(pen: Pen, x: number, y: number, z: number, time: number, color = '255, 190, 80', count = 7) {
+	for (let i = 0; i < count; i++) {
+		const t = (time * 0.9 + i / count) % 1;
+		pen.at(x + Math.sin(i * 2.4) * 0.3 * t, y + t * 0.4, z + t * 0.9 - t * t * 1.1, () => {
+			pen.ctx.fillStyle = `rgba(${color}, ${1 - t})`;
+			pen.ctx.fillRect(-1.2, -1.2, 2.6, 2.6);
+		});
+	}
+}
+
+/** Fire behind an opening that faces the lower left. */
+export function fire(pen: Pen, y: number, x1: number, x2: number, h: number, time: number) {
+	const flicker = 0.8 + Math.sin(time * 9) * 0.1 + Math.sin(time * 5.3) * 0.1;
+	const w = x2 - x1;
+	pen.ctx.globalAlpha *= flicker;
+	pen.wallY(y, x1, x2, 0.04, h, '#f0702a');
+	pen.wallY(y + 0.005, x1 + w * 0.14, x2 - w * 0.17, 0.06, h * 0.76, '#ffc04a');
+	pen.wallY(y + 0.01, x1 + w * 0.28, x2 - w * 0.34, 0.08, h * 0.54, '#fff0b8');
+	pen.ctx.globalAlpha /= flicker;
+}
+
+/** A soft light around a point. */
+export function glow(pen: Pen, x: number, y: number, z: number, radius: number, color: string, strength = 0.6) {
+	pen.at(x, y, z, () => {
+		const { ctx } = pen;
+		const light = ctx.createRadialGradient(0, 0, 1, 0, 0, radius);
+		light.addColorStop(0, `rgba(${color}, ${strength})`);
+		light.addColorStop(1, `rgba(${color}, 0)`);
+		ctx.fillStyle = light;
+		ctx.fillRect(-radius, -radius, radius * 2, radius * 2);
+	});
 }

@@ -12,3 +12,9 @@ export function seeded(seed: number): Random {
 }
 
 export const pick = <T>(random: Random, from: readonly T[]): T => from[Math.floor(random() * from.length)];
+
+/** The same, but some are more likely than others. */
+export function spread<T>(random: Random, from: readonly T[], weight: (item: T) => number): T {
+	let left = random() * from.reduce((sum, item) => sum + weight(item), 0);
+	return from.find((item) => (left -= weight(item)) < 0) ?? from[from.length - 1];
+}

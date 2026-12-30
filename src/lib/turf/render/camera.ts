@@ -24,6 +24,13 @@ export class Camera {
 		return { x: (p.x - this.center.x) * this.zoom + this.width / 2, y: (p.y - this.center.y) * this.zoom + this.height / 2 };
 	}
 
+	/** Whether something that stands there could be on screen. */
+	sees({ x, y }: Vec): boolean {
+		const p = this.toScreen(x, y);
+		const margin = 160 * this.zoom;
+		return p.x > -margin && p.y > -margin && p.x < this.width + margin && p.y < this.height + margin * 1.8;
+	}
+
 	/** Projected (zoom-1) position of a point on screen. */
 	toWorld(sx: number, sy: number): Vec {
 		return { x: (sx - this.width / 2) / this.zoom + this.center.x, y: (sy - this.height / 2) / this.zoom + this.center.y };

@@ -1,14 +1,23 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	/** Something to read before going on. */
-	let { title, button, onclose, children }: { title: string; button: string; onclose: () => void; children: Snippet } = $props();
+	/** Something to read before going on. `other` is a second way on, for when there's something to choose. */
+	let { title, button, onclose, other, children }: {
+		title: string;
+		button: string;
+		onclose: () => void;
+		other?: { label: string; onclick: () => void; disabled?: boolean };
+		children: Snippet;
+	} = $props();
 </script>
 
 <section class="card" aria-live="polite">
 	<h2>{title}</h2>
 	{@render children()}
-	<button onclick={onclose}>{button}</button>
+	<div class="buttons">
+		<button onclick={onclose}>{button}</button>
+		{#if other}<button class="other" disabled={other.disabled} onclick={other.onclick}>{other.label}</button>{/if}
+	</div>
 </section>
 
 <style>
@@ -35,10 +44,14 @@
 		font-size: 0.92rem;
 		line-height: 1.5;
 	}
+	.buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
 	button {
-		justify-self: start;
 		min-height: 42px;
-		padding: 0 18px;
+		padding: 0 16px;
 		border: 0;
 		border-radius: 6px;
 		background: #35713a;
@@ -49,5 +62,16 @@
 	}
 	button:hover {
 		background: #2b5f30;
+	}
+	.other {
+		background: #f1f3f4;
+		color: #a3261b;
+	}
+	.other:hover:not(:disabled) {
+		background: #e4e7e9;
+	}
+	.other:disabled {
+		color: #8b8f92;
+		cursor: default;
 	}
 </style>

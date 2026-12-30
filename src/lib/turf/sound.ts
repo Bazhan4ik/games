@@ -3,6 +3,9 @@ import type { SimEvent } from './types.ts';
 
 const MUTE_KEY = 'turf:muted';
 
+/** Seconds between two of the same, if that's more than for most: these go on all the time. */
+const SELDOM: Record<string, number> = { sold: 4, 'fired:flame': 0.3, 'fired:bullet': 0.09, 'landed:bullet': 0.3 };
+
 /** Every sound is synthesised on the spot; nothing to download. */
 export class Sound {
 	muted = localStorage.getItem(MUTE_KEY) === '1';
@@ -85,7 +88,7 @@ export class Sound {
 		if (this.muted || !this.#ctx || this.#ctx.state !== 'running') return;
 		const name = 'shot' in event ? `${event.type}:${event.shot}` : event.type;
 		const now = this.#ctx.currentTime;
-		if (now - (this.#last.get(name) ?? -1) < 0.06) return;
+		if (now - (this.#last.get(name) ?? -9) < (SELDOM[name] ?? 0.06)) return;
 		this.#last.set(name, now);
 
 		switch (name) {
@@ -94,19 +97,28 @@ export class Sound {
 			case 'finished': [523, 659, 784].forEach((f, i) => this.#tone('triangle', f, f, 0.22, 0.25, i * 0.07)); break;
 			case 'removed':
 			case 'cleared': this.#hiss(1400, 0.2, 0.4); this.#tone('triangle', 180, 80, 0.15, 0.4); break;
-			case 'collected': this.#tone('sine', 620, 930, 0.1, 0.3); break;
 			case 'sold': this.#tone('square', 1318, 1318, 0.07, 0.08); this.#tone('square', 1760, 1760, 0.2, 0.08, 0.07); break;
 			case 'fired:ball': this.#tone('sine', 150, 42, 0.22, 0.8); this.#hiss(900, 0.14, 0.4); break;
 			case 'fired:stone': this.#tone('triangle', 110, 240, 0.12, 0.4); this.#hiss(1600, 0.18, 0.25, 'bandpass'); break;
 			case 'landed:stone': this.#hiss(420, 0.22, 0.6); this.#tone('sine', 120, 45, 0.18, 0.5); break;
 			case 'fired:bolt': this.#tone('sawtooth', 330, 140, 0.12, 0.14); this.#hiss(2600, 0.09, 0.22, 'bandpass'); break;
 			case 'landed:bolt': this.#hiss(900, 0.06, 0.25); break;
+			case 'fired:shell': this.#tone('sine', 120, 34, 0.35, 0.8); this.#hiss(700, 0.25, 0.45); break;
+			case 'landed:shell': this.#hiss(500, 0.6, 0.9); this.#tone('sine', 80, 28, 0.5, 0.8); break;
+			case 'fired:tar': this.#tone('sine', 190, 90, 0.18, 0.25); break;
+			case 'landed:tar': this.#hiss(500, 0.35, 0.3); break;
+			case 'fired:flame': this.#hiss(900, 0.45, 0.22); break;
+			case 'fired:bullet': this.#hiss(2400, 0.05, 0.3, 'bandpass'); break;
+			case 'zapped': this.#hiss(5200, 0.16, 0.4, 'highpass'); this.#tone('sawtooth', 1500, 90, 0.16, 0.14); break;
 			case 'landed:pot': this.#hiss(3200, 0.12, 0.3, 'bandpass'); break;
 			case 'whacked': this.#hiss(1100, 0.05, 0.16, 'bandpass'); break;
 			case 'beaten': this.#tone('square', 700, 160, 0.18, 0.1); break;
 			case 'stole': this.#tone('square', 420, 840, 0.12, 0.1); break;
 			case 'wrecked': this.#hiss(600, 0.5, 0.7); this.#tone('sawtooth', 100, 35, 0.4, 0.3); break;
 			case 'party': if ('nest' in event) this.#cry(event.nest.type); break;
+			case 'raid': [196, 196, 262].forEach((f, i) => this.#tone('sawtooth', f, f * 0.98, i === 2 ? 0.7 : 0.18, 0.07, i * 0.22)); break;
+			case 'dusk': this.#tone('sine', 392, 330, 0.5, 0.12); this.#tone('sine', 392, 262, 0.9, 0.12, 0.6); break;
+			case 'dawn': [523, 659, 880].forEach((f, i) => this.#tone('sine', f, f, 0.35, 0.1, i * 0.16)); break;
 			case 'settled': this.#hiss(160, 1.4, 0.9); this.#tone('sine', 62, 38, 1.2, 0.6); break;
 			case 'sprouted': this.#tone('triangle', 260, 420, 0.12, 0.12); break;
 			case 'smashed': this.#hiss(420, 0.9, 1); this.#tone('sine', 90, 30, 0.8, 0.8); [392, 523, 659, 784].forEach((f, i) => this.#tone('triangle', f, f, 0.35, 0.22, 0.25 + i * 0.09)); break;

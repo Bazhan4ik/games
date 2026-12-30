@@ -1,12 +1,13 @@
 import type { BuildingId } from '../buildings.ts';
+import { FIRST_RAID } from '../config.ts';
 import { owns, ringOf, SIDES, type Survey } from '../land.ts';
 import type { Building, Plot, Prop, World } from '../types.ts';
 import { home } from './home.ts';
 import { underground } from './underground.ts';
 
 /**
- * Every world there is: a map of its own, with its own land, buildings and workers. What you have is yours in all
- * of them, except for heavy things (`hauled`): those are in one world, until a `lift` takes them to another.
+ * Every world there is: a map of its own, with its own land, buildings, workers and storage. Coins are yours in all
+ * of them; everything else is where it is, until a `lift` takes it to another.
  *
  * Add a world: an id here, a file next to this one for what's in it, and one in render/grounds/ for how it looks.
  * Then a building that `opens` it, and buildings that can be put up there (`worlds` in buildings.ts), at least its `heart`.
@@ -26,8 +27,10 @@ export interface WorldDef {
 	survey: (seed: number, plot: Plot, ring: number) => Survey;
 	/** What's there from the start, on the plot in the middle. */
 	start: (seed: number) => { buildings: Omit<Building, 'id'>[]; props: Omit<Prop, 'id'>[] };
-	/** Trees grow and nests turn up by themselves, see nature.ts. */
+	/** Trees grow, nests turn up by themselves and enemies come out of the woods, see nature.ts and raids.ts. */
 	alive?: true;
+	/** It's always dark there. */
+	dark?: true;
 	/** What it says on the buttons that take you there, and that open up a plot. */
 	visit: string;
 	open: string;
@@ -40,7 +43,7 @@ export const worldDef = (id: WorldId) => WORLDS[id];
 export function newWorld(type: WorldId, seed: number, id: () => number): World {
 	const { buildings, props } = worldDef(type).start(seed);
 	const named = <T extends object>(things: T[]) => things.map((t) => ({ id: id(), ...t }));
-	return { type, land: [{ x: 0, y: 0 }], home: 1, nests: [], units: [], truce: 0, buildings: named(buildings), props: named(props) };
+	return { type, land: [{ x: 0, y: 0 }], home: 1, nests: [], units: [], truce: 0, raids: { next: FIRST_RAID, sent: 0 }, buildings: named(buildings), props: named(props) };
 }
 
 export const surveyOf = (world: World, seed: number, plot: Plot) => worldDef(world.type).survey(seed, plot, ringOf(world, plot));

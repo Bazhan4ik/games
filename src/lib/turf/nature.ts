@@ -1,3 +1,4 @@
+import { biomeOf } from './biomes.ts';
 import { buildingDef } from './buildings.ts';
 import { PLOT } from './config.ts';
 import { sizeOf } from './grid.ts';
@@ -52,7 +53,7 @@ function sprout(sim: Sim) {
 	const { grid, state } = sim;
 	const plot = pick(sim.random, state.land);
 	const { x, y } = somewhere(sim, plot, 0, 1);
-	if (grid.prop(x, y) || grid.seam(x, y) || state.props.filter((p) => samePlot(plotOf(p.x, p.y), plot)).length >= OVERGROWN) return;
+	if (grid.prop(x, y) || grid.seam(x, y) || grid.wet(x, y) || state.props.filter((p) => samePlot(plotOf(p.x, p.y), plot)).length >= OVERGROWN) return;
 	if (!every(x, y, 1, TIDY, (tx, ty) => !grid.building(tx, ty)) || !every(x, y, 1, 1, (tx, ty) => !grid.nest(tx, ty))) return;
 	if (sim.units.some((u) => Math.hypot(u.x - x - 0.5, u.y - y - 0.5) < 1.5)) return;
 	sim.grow({ type: sim.random() < 0.6 ? 'tree' : 'rock', x, y, variant: Math.floor(sim.random() * 3) });
@@ -63,10 +64,11 @@ function settle(sim: Sim) {
 	if (state.nests.filter((n) => n.settled).length >= 1 + Math.floor(state.land.length / ELBOW_ROOM)) return;
 	const plot = pick(sim.random, state.land);
 	const rank = Math.max(1, ringOf(state, plot));
-	const type = pick(sim.random, NEST_IDS.filter((id) => !nestDef(id).alone && nestDef(id).from <= rank));
+	const biome = biomeOf(sim.base.save.seed, plot);
+	const type = pick(sim.random, NEST_IDS.filter((id) => !nestDef(id).alone && nestDef(id).from <= rank && (nestDef(id).lives?.includes(biome) ?? true)));
 	const { size } = nestDef(type);
 	const { x, y } = somewhere(sim, plot, 1, size);
-	if (!every(x, y, size, 1, (tx, ty) => !grid.building(tx, ty) && !grid.prop(tx, ty) && !grid.nest(tx, ty) && !grid.seam(tx, ty))) return;
+	if (!every(x, y, size, 1, (tx, ty) => !grid.building(tx, ty) && !grid.prop(tx, ty) && !grid.nest(tx, ty) && !grid.seam(tx, ty) && !grid.wet(tx, ty))) return;
 	// A fence or a path in the middle of nowhere keeps nobody away.
 	const lived = state.buildings.filter((b) => !buildingDef(b.type).barrier && !buildingDef(b.type).flat);
 	const apart = (from: number, own: number, to: number) => Math.max(from - to - size, 0, to - from - own);

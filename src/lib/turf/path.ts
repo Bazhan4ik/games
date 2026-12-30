@@ -1,7 +1,5 @@
-import { buildingDef } from './buildings.ts';
-import { PATH_SPEED } from './config.ts';
 import type { Grid } from './grid.ts';
-import type { Building, Vec } from './types.ts';
+import type { Vec } from './types.ts';
 
 const SQUEEZE = 3;
 const STEPS: [number, number][] = [
@@ -21,10 +19,9 @@ let search = 0;
  * Cheapest way (A*) over your land from a point into a square of tiles, as tile centres. Buildings can
  * be walked *through* at a cost that grows with their hit points: an enemy takes a detour around a
  * fence when it's short, and breaks through when it isn't. Whoever follows the path has to knock down
- * what's in the way. With `friendly` it's for people who live here: fences are
- * free, as they climb over their own, and paths are quicker. `own` is a building they can walk out of.
+ * what's in the way. Nobody can swim.
  */
-export function findPath(grid: Grid, from: Vec, goal: Vec & { size: number }, friendly = false, own?: Building): Vec[] {
+export function findPath(grid: Grid, from: Vec, goal: Vec & { size: number }): Vec[] {
 	const { x0, y0, width } = grid;
 	const tiles = width * grid.height;
 	if (cost.length < tiles) {
@@ -36,18 +33,16 @@ export function findPath(grid: Grid, from: Vec, goal: Vec & { size: number }, fr
 	}
 	search++;
 	const heap: [number, number][] = [];
-	const paths = friendly && grid.hasPaths;
-	// It may be paths all the way.
-	const pace = paths ? 1 / PATH_SPEED : 1;
 
 	const estimate = (x: number, y: number) => {
 		const dx = Math.max(goal.x - x, 0, x - goal.x - goal.size + 1);
 		const dy = Math.max(goal.y - y, 0, y - goal.y - goal.size + 1);
-		return (Math.max(dx, dy) + 0.41 * Math.min(dx, dy)) * pace;
+		return Math.max(dx, dy) + 0.41 * Math.min(dx, dy);
 	};
+	const open = (x: number, y: number) => grid.owns(x, y) && !grid.wet(x, y);
 	const extra = (x: number, y: number) => {
 		const b = grid.blocker(x, y);
-		if (b) return b === own || (friendly && buildingDef(b.type).barrier) ? 0 : 3 + b.hp / 20;
+		if (b) return 3 + b.hp / 20;
 		return grid.prop(x, y) || grid.nest(x, y) ? SQUEEZE : 0;
 	};
 
@@ -73,12 +68,12 @@ export function findPath(grid: Grid, from: Vec, goal: Vec & { size: number }, fr
 		for (const [dx, dy] of STEPS) {
 			const nx = x + dx;
 			const ny = y + dy;
-			if (!grid.owns(nx, ny)) continue;
+			if (!open(nx, ny)) continue;
 			const next = grid.index(nx, ny);
 			if (done[next] === search) continue;
 			// No cutting corners: whatever is in the way is met head-on, and so is the edge of the land.
-			if (dx && dy && (grid.blocker(nx, y) || grid.blocker(x, ny) || grid.blocker(nx, ny) || !grid.owns(nx, y) || !grid.owns(x, ny))) continue;
-			const total = cost[at] + (dx && dy ? 1.41 : 1) * (paths && grid.paved(nx, ny) ? pace : 1) + extra(nx, ny);
+			if (dx && dy && (grid.blocker(nx, y) || grid.blocker(x, ny) || grid.blocker(nx, ny) || !open(nx, y) || !open(x, ny))) continue;
+			const total = cost[at] + (dx && dy ? 1.41 : 1) + extra(nx, ny);
 			if (reached[next] !== search || total < cost[next]) {
 				cost[next] = total;
 				came[next] = at;

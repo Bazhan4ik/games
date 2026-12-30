@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Base } from '../src/lib/turf/base.ts';
-import { buildingDef, newAt } from '../src/lib/turf/buildings.ts';
+import { buildable, buildingDef } from '../src/lib/turf/buildings.ts';
+import { canBuild, canUpgrade } from '../src/lib/turf/construction.ts';
 import { newGame, parseSave } from '../src/lib/turf/save.ts';
 import type { Save } from '../src/lib/turf/types.ts';
 import { forSale, type WorldId } from '../src/lib/turf/worlds/index.ts';
@@ -34,8 +35,7 @@ export interface Session {
 	/** Stretches in which nothing could be paid for. `since`: when the one going on now began. */
 	dry: { from: number; seconds: number }[];
 	since: number | null;
-	/** Clicks to collect things, commands given, and seconds with the game closed. */
-	clicks: number;
+	/** Commands given, and seconds with the game closed. */
 	commands: number;
 	away: number;
 }
@@ -43,12 +43,12 @@ export interface Session {
 const file = (name: string) => `${import.meta.dirname}/runs/${name}.json`;
 
 export const start = (name: string, seed: number): Session =>
-	({ name, time: 0, save: newGame(seed), log: [], hours: [], dry: [], since: null, clicks: 0, commands: 0, away: 0 });
+	({ name, time: 0, save: newGame(seed), log: [], hours: [], dry: [], since: null, commands: 0, away: 0 });
 
 export function load(name: string): Session | null {
 	if (!existsSync(file(name))) return null;
 	const session = JSON.parse(readFileSync(file(name), 'utf8')) as Session;
-	const save = parseSave(JSON.stringify(session.save));
+	const save = parseSave(session.save);
 	if (!save) throw new Error(`The save of "${name}" can't be read any more. Start again with "new".`);
 	return { ...session, save };
 }
@@ -62,10 +62,8 @@ export function hourOf(session: Session): Hour {
 }
 
 /** Whether there's anything to spend on, in any world: a building, an upgrade or land. */
-export const canSpend = (base: Base) => {
-	const levels = Array.from({ length: base.level }, (_, i) => i + 1);
-	return base.sims.some((sim) =>
-		levels.some((level) => newAt(level, sim.state.type).some((type) => !buildingDef(type).repeat && !sim.canBuild(type, level))) ||
-		sim.state.buildings.some((b) => !b.ruined && !buildingDef(b.type).repeat && !sim.canUpgrade(b)) ||
+export const canSpend = (base: Base) =>
+	base.sims.some((sim) =>
+		buildable(sim.state.type).some((type) => !buildingDef(type).repeat && !canBuild(sim, type)) ||
+		sim.state.buildings.some((b) => !b.ruined && !buildingDef(b.type).repeat && !canUpgrade(sim, b)) ||
 		forSale(sim.state).some(({ plot }) => !sim.canOpen(plot)));
-};

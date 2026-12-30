@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Icon from './Icon.svelte';
+	import { count } from '#lib/turf/describe.ts';
 	import { entries, RESOURCES, type Bag, type Stores } from '#lib/turf/resources.ts';
 
 	/** With `stores`, what can't be paid for is shown in red. */
@@ -11,7 +12,7 @@
 		<span class={{ short: stores && stores[id] < n }}>
 			<Icon {id} size={16} />
 			<span class="hidden">{RESOURCES[id].name}</span>
-			{plus ? '+' : ''}{n}
+			{plus ? '+' : ''}{count(n)}
 		</span>
 	{:else}
 		<span>Free</span>

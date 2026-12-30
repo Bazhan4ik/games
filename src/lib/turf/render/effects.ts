@@ -1,7 +1,7 @@
-import type { ResourceId } from '../resources.ts';
-import { entries } from '../resources.ts';
+import type { BiomeId } from '../biomes.ts';
+import { entries, type ResourceId } from '../resources.ts';
 import { ICONS, type IconId } from '../icons.ts';
-import type { SimEvent } from '../types.ts';
+import type { SimEvent, Vec } from '../types.ts';
 import { PLOT } from '../config.ts';
 import { centerOf, sizeOf } from '../grid.ts';
 import { middleOfPlot } from '../land.ts';
@@ -11,7 +11,7 @@ import { unitDef } from '../units.ts';
 import { Pen, project } from './iso.ts';
 import { drawTree } from './props.ts';
 import { CREATURES } from './creatures.ts';
-import { drawHat, isGnome, LOOKS } from './units.ts';
+import { isGnome, LOOKS } from './units.ts';
 
 /** A bit of something thrown in the air, a floating label, or a flash. Purely for show. */
 interface Effect {
@@ -141,8 +141,59 @@ export class Effects {
 		this.#burst(x, y, z, 3, colors, 0.7, 2.6);
 	}
 
-	/** `dust` is what flies up from the ground in this world. */
-	play(event: SimEvent, dust: string[]) {
+	/** Lightning, along a line that's never the same. */
+	#bolt(way: (Vec & { z: number })[]) {
+		const crooked = way.slice(1).flatMap((to, i) => {
+			const from = way[i];
+			return Array.from({ length: 7 }, (_, k) => {
+				const t = k / 6;
+				const off = k % 6 ? 0.34 : 0;
+				return project(from.x + (to.x - from.x) * t + (Math.random() - 0.5) * off, from.y + (to.y - from.y) * t + (Math.random() - 0.5) * off, from.z + (to.z - from.z) * t + (Math.random() - 0.5) * off);
+			});
+		});
+		this.#add({
+			x: 0, y: 0, life: 0.28,
+			draw(ctx, t) {
+				ctx.lineJoin = 'round';
+				for (const [width, color] of [[7, 'rgba(120, 190, 255, .45)'], [2.4, '#f2fbff']] as const) {
+					ctx.globalAlpha = 1 - t;
+					ctx.beginPath();
+					for (const p of crooked) ctx.lineTo(p.x, p.y);
+					ctx.strokeStyle = color;
+					ctx.lineWidth = width;
+					ctx.stroke();
+				}
+			}
+		});
+	}
+
+	/** Something flat on the ground that slowly goes away. */
+	#stain(x: number, y: number, r: number, color: string, life: number) {
+		this.#add({
+			x, y, life,
+			draw(ctx, t) {
+				ctx.globalAlpha = 0.6 * (1 - t);
+				ctx.beginPath();
+				ctx.ellipse(0, 0, r * 45, r * 22, 0, 0, Math.PI * 2);
+				ctx.fillStyle = color;
+				ctx.fill();
+			}
+		});
+	}
+
+	/** What was brought to storage. Only one at a time: with a lot going on it would be nothing but numbers. */
+	#told = new Map<number, number>();
+	#stored({ building, bag }: Extract<SimEvent, { type: 'stored' }>) {
+		const now = performance.now();
+		const [first] = entries(bag);
+		if (!first || now - (this.#told.get(building.id) ?? -Infinity) < 900) return;
+		this.#told.set(building.id, now);
+		const c = centerOf(building);
+		this.#label(c.x, c.y, `+${Math.round(first[1])}`, first[0]);
+	}
+
+	/** `dust` is what flies up from the ground in this world, and `biome` tells what kind of country a tile is in. */
+	play(event: SimEvent, dust: string[], biome: (x: number, y: number) => BiomeId | undefined) {
 		switch (event.type) {
 			case 'placed':
 			case 'started':
@@ -165,11 +216,8 @@ export class Effects {
 				this.shake = Math.max(this.shake, size * 3);
 				break;
 			}
-			case 'collected':
-				this.#label(event.x, event.y, `+${event.amount}`, event.resource);
-				break;
-			case 'full':
-				this.#label(event.x, event.y, 'Full', event.resource, '#ffd9d2');
+			case 'stored':
+				this.#stored(event);
 				break;
 			case 'gained':
 				entries(event.bag).forEach(([id, n], i) => this.#label(event.x, event.y, `+${n}`, id, '#ffffff', i));
@@ -178,18 +226,36 @@ export class Effects {
 				entries(event.bag).forEach(([id, n]) => this.#label(event.x, event.y, `−${n}`, id, '#ff9d8f'));
 				break;
 			case 'fired':
-				if (event.shot === 'ball') this.#puff(event.x, event.y, event.z, 4, '#f4f1ea', 6, 0.5);
+				if (event.shot === 'ball' || event.shot === 'shell') this.#puff(event.x, event.y, event.z, event.shot === 'shell' ? 9 : 4, '#f4f1ea', event.shot === 'shell' ? 9 : 6, 0.5);
 				break;
 			case 'landed':
 				if (event.shot === 'ball') this.#burst(event.x, event.y, event.z, 5, ['#4b5163', '#d9cdbf'], 0.8);
 				if (event.shot === 'bolt') this.#burst(event.x, event.y, event.z, 4, ['#e2bb84', '#a8733f'], 0.7);
+				if (event.shot === 'bullet') this.#burst(event.x, event.y, event.z, 1, ['#ffe7a1'], 0.7, 2.4);
 				if (event.shot === 'stone') {
 					this.#burst(event.x, event.y, 0.1, 12, ['#9aa1ae', '#7c8492', '#8a6240'], 1.2, 5);
 					this.#puff(event.x, event.y, 0, 5, '#d9c7a8', 8, 0.8);
 					this.shake = Math.max(this.shake, 1.5);
 				}
+				if (event.shot === 'shell') {
+					this.#burst(event.x, event.y, 0.2, 22, ['#ffb347', '#f0702a', '#4b5163', '#8a6240'], 1.8, 5);
+					this.#puff(event.x, event.y, 0.2, 12, '#6d6560', 15, 1.4);
+					this.#stain(event.x, event.y, 0.8, '#2a2226', 6);
+					this.shake = Math.max(this.shake, 3);
+				}
+				if (event.shot === 'tar') {
+					this.#stain(event.x, event.y, 1.1, '#1d171f', 3.5);
+					this.#burst(event.x, event.y, 0.1, 7, ['#2a2029', '#3d3240'], 0.8, 4);
+				}
 				if (event.shot === 'pot') this.#burst(event.x, event.y, event.z, 12, ['#c66e45', '#5d3d2b', '#70b355'], 1, 4);
 				break;
+			case 'zapped': {
+				// From the ball on top.
+				const [first, ...rest] = event.way;
+				this.#bolt([{ ...first, z: 2.45 }, ...rest]);
+				for (const { x, y, z } of rest) this.#burst(x, y, z, 5, ['#cfeaff', '#7fc4ff'], 1, 3);
+				break;
+			}
 			case 'whacked':
 				this.#burst(event.x, event.y, 0.4, 2, ['#fff6dc', '#c08a50'], 0.7);
 				break;
@@ -201,23 +267,14 @@ export class Effects {
 			case 'beaten': {
 				const { unit } = event;
 				const z = unitDef(unit.type).moves === 'air' ? FLYING : 0;
-				if (!isGnome(unit.type)) {
+				if (isGnome(unit.type)) {
+					const look = LOOKS[unit.type];
+					this.#puff(unit.x, unit.y, z + 0.3, 9, '#f4f1ea', 8 * look.scale);
+					this.#burst(unit.x, unit.y, z + 0.6, 12, [look.hat, look.coat, look.beard], 1.2, 5);
+				} else {
 					this.#puff(unit.x, unit.y, z + 0.3, 7, '#f4f1ea', 7);
 					this.#burst(unit.x, unit.y, z + 0.6, 14, CREATURES[unit.type].bits, 1.1, 5);
-					break;
 				}
-				const look = LOOKS[unit.type];
-				this.#puff(unit.x, unit.y, z + 0.3, 7, '#f4f1ea', 7 * look.scale);
-				const spin = Math.random() < 0.5 ? -1 : 1;
-				this.#add({
-					x: unit.x, y: unit.y, z: z + 0.8, vx: spin * 0.7, vy: -spin * 0.7, vz: 3.4, gravity: 6.5, life: 1.5,
-					draw(ctx, t) {
-						ctx.globalAlpha = Math.min(1, 4 - t * 4);
-						ctx.scale(look.scale, look.scale);
-						ctx.rotate(spin * Math.min(1, t * 1.4) * 7.2);
-						drawHat(ctx, look.hat, look.crown);
-					}
-				});
 				if (unit.type === 'king') this.shake = 9;
 				break;
 			}
@@ -256,15 +313,16 @@ export class Effects {
 				this.#label(event.x, event.y, 'To me!', null, '#ffd2e0');
 				break;
 			case 'cleared': {
-				const colors = { tree: ['#5a9e48', '#80562f'], rock: ['#9aa1ae', '#7c8492'], statue: ['#adb4c0', '#7c8492', '#d8392f'], rubble: ['#96837f', '#7d6c70'], crystal: ['#d9b6f2', '#b27be0', '#7a42b0'] }[event.prop.type];
+				const colors = { tree: ['#5a9e48', '#80562f'], rock: ['#9aa1ae', '#7c8492'], rubble: ['#96837f', '#7d6c70'], crystal: ['#e6fbff', '#7fd3ec', '#3f93b8'] }[event.prop.type];
 				const { x, y, type, variant } = event.prop;
+				const where = biome(x, y);
 				if (type === 'tree') {
 					this.#add({
 						x: x + 0.5, y: y + 0.5, life: 1.1,
 						draw(ctx, t) {
 							ctx.globalAlpha = Math.min(1, 4 - t * 4);
 							ctx.rotate(Math.min(1, t * 1.5) ** 2 * 1.45);
-							drawTree(new Pen(ctx), 0, 0, variant, 1, false);
+							drawTree(new Pen(ctx), 0, 0, variant, 1, false, where);
 						}
 					});
 				}

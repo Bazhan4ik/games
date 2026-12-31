@@ -7,7 +7,7 @@
 	import Inspector from './Inspector.svelte';
 	import MapCanvas from './MapCanvas.svelte';
 	import Price from './Price.svelte';
-	import { buildingDef, levelDef, type BuildingId, type Category } from '#lib/turf/buildings.ts';
+	import { buildingDef, inRows, levelDef, type BuildingId, type Category } from '#lib/turf/buildings.ts';
 	import { Game } from '#lib/turf/game.svelte.ts';
 	import { centerOf } from '#lib/turf/grid.ts';
 	import { isBuilding, type Building, type Prop } from '#lib/turf/types.ts';
@@ -95,7 +95,7 @@
 		{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 		{#if game.placing}
 			{@const { name } = levelDef(game.placing.type, game.placing.level)!}
-			{@const row = buildingDef(game.placing.type).repeat && !game.placing.moving}
+			{@const row = inRows(game.placing.type) && !game.placing.moving}
 			<div class="bar">
 				<p><strong>{name}</strong>{#if !game.placing.moving}<Price bag={game.price} stores={view.purse} />{/if}</p>
 				<button onclick={() => game.cancel()}>{row ? 'Done' : 'Cancel'}</button>

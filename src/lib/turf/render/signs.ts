@@ -1,4 +1,4 @@
-import { buildingDef } from '../buildings.ts';
+import { buildingDef, inRows } from '../buildings.ts';
 import { FLYING } from '../combat.ts';
 import { PLOT } from '../config.ts';
 import { duration } from '../describe.ts';
@@ -54,12 +54,12 @@ export class Signs {
 	/** The one at a point, in projected pixels. */
 	at = (x: number, y: number) => this.#clickable.findLast((s) => Math.abs(x - s.x) <= s.width / 2 && Math.abs(y - s.y) <= s.height / 2);
 
-	draw(sim: Sim, { selected, calling, placing }: Overlay, time: number) {
+	draw(sim: Sim, { selected, calling, placing, rowsOnly }: Overlay, time: number) {
 		this.#clickable = [];
 		const seen = (at: Vec) => this.#camera.sees(at);
 		for (const b of sim.state.buildings) {
 			const c = centerOf(b);
-			if (b.ruined || !seen(c)) continue;
+			if (b.ruined || (rowsOnly && !inRows(b.type)) || !seen(c)) continue;
 			const { hp } = sim.level(b);
 			const top = project(c.x, c.y, artOf(b.type, b.level).tall * 0.82);
 			if (b.hp < hp && !b.begun && !b.work && hp > 1) this.#bar(top.x, top.y - 6, 26 + sizeOf(b) * 8, b.hp / hp, b.hp < hp * 0.35 ? '#e5604d' : '#7ccf6a');
@@ -70,21 +70,21 @@ export class Signs {
 				else if (canSpare(sim, b)) this.#bubble(b, top.x, y, 'workers', calling.from.includes(b) ? '#bfe3b4' : '#ffffff');
 				continue;
 			}
-			if (b.work || b === selected || placing || buildingDef(b.type).repeat) continue;
+			if (b.work || b === selected || placing || inRows(b.type)) continue;
 			const trouble = sim.trouble(b);
 			if (!trouble) continue;
 			if (trouble.is === 'dark') this.#moon(b, top.x, y);
 			else if (trouble.is === 'unsold') this.#bubble(b, top.x, y, null, '#ffffff');
 			else this.#bubble(b, top.x, y, trouble.is === 'lacks' ? trouble.what : TROUBLE[trouble.is], '#ffd9d2', true);
 		}
-		for (const n of sim.state.nests) {
+		for (const n of rowsOnly ? [] : sim.state.nests) {
 			const c = middleOfNest(n);
 			if (n.hp > nestHp(n) - 1 || !seen(c)) continue;
 			const top = project(c.x, c.y, NEST_ART[n.type].tall * 0.9);
 			this.#bar(top.x, top.y - 6, 64, n.hp / nestHp(n), '#e5604d');
 		}
-		this.#prices(sim, selected);
-		for (const job of sim.labour.jobs) this.#progress(job);
+		if (!rowsOnly) this.#prices(sim, selected);
+		for (const job of sim.labour.jobs) if (!rowsOnly || ('level' in job.thing && inRows(job.thing.type))) this.#progress(job);
 		for (const u of sim.units) {
 			if (u.under || u.hp >= u.maxHp || !seen(u)) continue;
 			const p = project(u.x, u.y, unitDef(u.type).moves === 'air' ? FLYING - 0.35 : 0);
@@ -179,7 +179,7 @@ export class Signs {
 		if (!this.#camera.sees(c)) return;
 		const tall = !building ? 1.75 : thing.ruined || isPlanned(thing) ? 0.5 : artOf(thing.type, thing.level).tall * 0.82;
 		const at = project(c.x, c.y, tall);
-		const minor = building && !!buildingDef(thing.type).repeat;
+		const minor = building && inRows(thing.type);
 		// A row of planned fences or path doesn't need a sign on every post.
 		if (!hands && minor) return;
 

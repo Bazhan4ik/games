@@ -1,7 +1,7 @@
 import { Base } from './base.ts';
-import { belongs, BUILDING_IDS, buildingDef, levelDef, sizeAt, type BuildingId, type Level } from './buildings.ts';
+import { belongs, BUILDING_IDS, buildingDef, inRows, levelDef, sizeAt, type BuildingId, type Level } from './buildings.ts';
 import { dayOf, DAY, isNight, NIGHT, untilTurn } from './clock.ts';
-import { alike, behind, build, canBuild, canHelp, canMove, canPlace, canRemove, canRush, canUpgrade, callOff, canCallOff, clear, freeSeams, givesBack, hurry, move, moveTime, rebuild, rebuildAll, rebuildCost, rebuildTime, refund, remove, rowOf, rowsThrough, rowThrough, rush, rushCost, spaceFor, stopClearing, taskOn, upgrade, upgradeAll, type Axis, type Task } from './construction.ts';
+import { alike, behind, build, canBuild, canHelp, canMove, canPlace, canRemove, canRush, canUpgrade, callOff, canCallOff, clear, freeSeams, givesBack, hurry, move, moveTime, rebuild, rebuildAll, rebuildCost, rebuildTime, refund, remove, rowOf, rowsThrough, rowThrough, rowTo, rush, rushCost, spaceFor, stopClearing, taskOn, upgrade, upgradeAll, type Axis, type Task } from './construction.ts';
 import { count, direction, madeIn, nameOf } from './describe.ts';
 import { centerOf, sizeOf } from './grid.ts';
 import { wantsOf } from './haul.ts';
@@ -66,6 +66,9 @@ export interface Work {
 	ahead: number;
 }
 
+/** It can be seen when there's only what's laid in rows. */
+const isRow = (thing: Thing) => isBuilding(thing) && inRows(thing.type);
+
 /** Somebody else's base as it is now. Like any base that nobody is playing it goes on working, without enemies. */
 function visited({ save, age = 0 }: Stored): Base {
 	const base = new Base(save ?? newGame());
@@ -96,6 +99,8 @@ export class Game {
 	made = $state.raw<Bag | null>(null);
 	notice = $state.raw<string | null>(null);
 	muted = $state(false);
+	/** Only what's laid in rows is on the map, with nothing in front of it. */
+	rowsOnly = $state(false);
 	/** It's being played on another device, or in another tab. Here it stands still. */
 	elsewhere = $state(false);
 	/** The last save didn't arrive. */
@@ -107,8 +112,8 @@ export class Game {
 	#store: Store | null = null;
 	#peek: Peek | null = null;
 	#selected: { id: number } | { at: Plot | Seam } | null = null;
-	/** Which way the row goes that's selected, or null for just the one thing. */
-	#axis: Axis | null = null;
+	/** The row that's selected: all of it that way, or only up to a place. Null for just the one thing. */
+	#line: Axis | Vec | null = null;
 	/** Time of day (epoch ms) up to which everything has been played. */
 	#clock = Date.now();
 	#behind = 0;
@@ -241,7 +246,7 @@ export class Game {
 		if (!this.mine) return;
 		this.base = new Base(newGame());
 		this.sim = this.base.home;
-		this.#selected = this.#axis = this.placing = this.calling = this.fall = null;
+		this.#selected = this.#line = this.placing = this.calling = this.fall = null;
 		this.refresh();
 		this.save();
 	}
@@ -408,7 +413,7 @@ export class Game {
 			}),
 			next: def && { def, n: next.length, cost: scaleBag(def.cost, next.length), locked: def.from > this.base.level, can: next.some((o) => !canUpgrade(sim, o)) },
 			task: task ? { is: task, back: sum(row.filter((o) => taskOn(o) === task).map((o) => givesBack(o, task))), why: null } : null,
-			crossing: rowsThrough(sim, b).length > 1,
+			crossing: typeof this.#line === 'string' && rowsThrough(sim, b).length > 1,
 			canRemove: true,
 			refund: sum(row.map(refund))
 		};
@@ -556,15 +561,35 @@ export class Game {
 
 	select(thing: Thing | null) {
 		this.calling = null;
+		// What's selected can be seen.
+		if (thing && !isRow(thing)) this.rowsOnly = false;
 		this.#selected = thing && ('id' in thing ? { id: thing.id } : { at: thing });
-		this.#axis = null;
+		this.#line = null;
+		this.refresh();
+	}
+
+	/** Hides everything but what's laid in rows, or shows it again. */
+	showRows(only: boolean) {
+		const { selected, placing } = this;
+		if (only && (this.calling || (selected && !isRow(selected)))) this.select(null);
+		if (only && placing && !inRows(placing.type)) this.placing = null;
+		this.rowsOnly = only;
+	}
+
+	/** Selects everything from what's selected up to this one, when they're the same and in one row. Otherwise just this one. */
+	selectTo(thing: Thing | null) {
+		const b = this.selected;
+		if (!b || !thing || !isBuilding(b) || !isBuilding(thing) || b.type !== thing.type || rowTo(this.sim, b, thing).length < 2) return this.select(thing);
+		this.#line = { x: thing.x, y: thing.y };
 		this.refresh();
 	}
 
 	/** The row that's selected, if it's more than one building. */
 	get row(): Building[] {
 		const b = this.selected;
-		return this.#axis && b && isBuilding(b) ? rowThrough(this.sim, b, this.#axis) : [];
+		const line = this.#line;
+		if (!line || !b || !isBuilding(b)) return [];
+		return typeof line === 'string' ? rowThrough(this.sim, b, line) : rowTo(this.sim, b, line);
 	}
 
 	/** Selects everything in line with what's selected; again for the row that crosses it, if there is one. */
@@ -572,7 +597,7 @@ export class Game {
 		const b = this.selected;
 		if (!b || !isBuilding(b)) return;
 		const axes = rowsThrough(this.sim, b);
-		this.#axis = axes[(axes.indexOf(this.#axis!) + 1) % axes.length] ?? null;
+		this.#line = axes[(axes.findIndex((axis) => axis === this.#line) + 1) % axes.length] ?? null;
 		this.refresh();
 	};
 
@@ -615,6 +640,7 @@ export class Game {
 	startBuilding(type: BuildingId, near: Vec) {
 		if (!this.mine || canBuild(this.sim, type)) return;
 		this.select(null);
+		if (!inRows(type)) this.rowsOnly = false;
 		const seam = this.#seamNear(type, near);
 		this.placing = { type, level: 1, spots: [], from: null, moving: null };
 		this.aim(seam ? middleOfSeam(seam) : near);
@@ -645,7 +671,7 @@ export class Game {
 	/** From here on a row is laid, if it's something that comes in rows. Null when it isn't to be laid after all. */
 	anchor(at: Vec | null) {
 		const p = this.placing;
-		if (!p || p.moving || !buildingDef(p.type).repeat) return;
+		if (!p || p.moving || !inRows(p.type)) return;
 		this.placing = { ...p, from: at && this.#spotAt(p, at) };
 	}
 
@@ -690,7 +716,7 @@ export class Game {
 		}
 		const done = spots.length > 0 && this.#do(() => (build(sim, p.type, spots) ? null : 'No room there'));
 		// The next row starts somewhere else.
-		if (buildingDef(p.type).repeat && !canBuild(sim, p.type)) this.placing = { ...p, from: null, spots: end ? [{ ...end, ok: false }] : [] };
+		if (inRows(p.type) && !canBuild(sim, p.type)) this.placing = { ...p, from: null, spots: end ? [{ ...end, ok: false }] : [] };
 		else if (done) this.placing = null;
 	}
 

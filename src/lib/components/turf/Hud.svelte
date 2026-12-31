@@ -67,6 +67,12 @@
 				<path d="M4 11.500L12 4.500l8 7M6.500 10v9.500h11V10" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" />
 			</svg>
 		</a>
+		<button class={['square', { on: game.rowsOnly }]} onclick={() => game.showRows(!game.rowsOnly)} aria-pressed={game.rowsOnly} aria-label="Only roads and fences" title="Only roads and fences">
+			<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+				<path d="M8.500 4L4 20M15.500 4L20 20" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" />
+				<path d="M12 4v3M12 10.500v3M12 17v3" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" />
+			</svg>
+		</button>
 		<button class="square" onclick={() => game.setMuted(!game.muted)} aria-pressed={!game.muted} aria-label="Sound">
 			<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
 				<path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor" />
@@ -288,6 +294,10 @@
 		cursor: pointer;
 		box-shadow: 0 1px 3px rgb(20 30 20 / 0.28);
 	}
+	.square.on {
+		background: #35713a;
+		color: #fff;
+	}
 	.whose {
 		width: auto;
 		padding: 0 14px;
@@ -309,18 +319,20 @@
 			padding: 8px;
 			gap: 8px;
 		}
+		/* Next to the worlds there's no room for all of it in one line. */
 		.corner {
-			grid-row: 2;
+			grid-row: 2 / 4;
+			flex-wrap: wrap;
+			justify-content: flex-end;
 		}
 		.stores {
 			grid-column: 1 / -1;
 			justify-self: stretch;
-			display: grid;
-			/* `auto`: a long number gets the room that short ones don't need. */
-			grid-template-columns: repeat(auto-fit, minmax(50px, auto));
 			padding: 6px 2px;
 		}
 		.stores li {
+			min-width: 50px;
+			box-sizing: border-box;
 			padding: 2px 4px 6px;
 			gap: 3px;
 		}

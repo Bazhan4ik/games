@@ -1,4 +1,4 @@
-import { belongs, buildingDef, levelDef, sizeAt, type BuildingId } from './buildings.ts';
+import { belongs, buildingDef, inRows, levelDef, sizeAt, type BuildingId } from './buildings.ts';
 import { BARE, MOVE_TIME, REBUILD, REBUILD_TIME, REFUND, RUSH_PRICE, RUSH_WORKERS } from './config.ts';
 import { isPlanned, sizeOf } from './grid.ts';
 import { paceOf } from './labour.ts';
@@ -97,9 +97,15 @@ export function rowThrough(sim: Sim, b: Building, axis: Axis): Building[] {
 
 /** The ways a row can go through a building, the longest first. Only what's built in rows is in one. */
 export function rowsThrough(sim: Sim, b: Building): Axis[] {
-	if (!buildingDef(b.type).repeat) return [];
+	if (!inRows(b.type)) return [];
 	const length = (axis: Axis) => rowThrough(sim, b, axis).length;
 	return (['x', 'y'] as const).filter((axis) => length(axis) > 1).sort((p, q) => length(q) - length(p));
+}
+
+/** Everything of the same type in a straight line from a building up to a place, over any gaps. Nothing if that's not in line with it. */
+export function rowTo(sim: Sim, b: Building, { x, y }: Vec): Building[] {
+	if (!inRows(b.type) || (b.x !== x && b.y !== y)) return [];
+	return rowOf({ x: b.x, y: b.y }, { x, y }).flatMap((at) => sim.grid.building(at.x, at.y) ?? []).filter((o) => o.type === b.type);
 }
 
 /** Puts a building at the end of the queue for workers. */

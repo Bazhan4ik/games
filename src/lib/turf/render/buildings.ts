@@ -1,4 +1,4 @@
-import { buildingDef, levelDef, sizeAt, type BuildingId } from '../buildings.ts';
+import { buildingDef, inRows, levelDef, sizeAt, type BuildingId } from '../buildings.ts';
 import { isPlanned } from '../grid.ts';
 import { IDLE_ANGLE, type Sim } from '../sim.ts';
 import type { Building } from '../types.ts';
@@ -76,6 +76,6 @@ export function drawThumbnail(canvas: HTMLCanvasElement, type: BuildingId, level
 	ctx.translate(size / 2, size / 2 + (height / 2 - tiles * HALF_H * 2) * fit);
 	ctx.scale(fit, fit);
 	const pen = new Pen(ctx);
-	paintStill(pen, type, level, { stage: 4, links: buildingDef(type).repeat ? 5 : 0, goods: 'food' }, tiles);
+	paintStill(pen, type, level, { stage: 4, links: inRows(type) ? 5 : 0, goods: 'food' }, tiles);
 	paintMoving(pen, type, level, { ...STILL, time: 1, working: true, lit: true }, tiles);
 }

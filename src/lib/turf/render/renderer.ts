@@ -1,4 +1,4 @@
-import { buildingDef, levelDef, sizeAt, type BuildingId } from '../buildings.ts';
+import { buildingDef, inRows, levelDef, sizeAt, type BuildingId } from '../buildings.ts';
 import { FLYING } from '../combat.ts';
 import { PLOT } from '../config.ts';
 import { freeSeams } from '../construction.ts';
@@ -37,6 +37,8 @@ export interface Overlay {
 	placing: { type: BuildingId; level: number; spots: (Vec & { ok: boolean })[]; moving: Building | null } | null;
 	/** Choosing which buildings give up their crew for this one. */
 	calling: { to: Building; from: Building[] } | null;
+	/** Nothing but what's laid in rows, and enemies. Of the rest there's only a mark on the ground. */
+	rowsOnly: boolean;
 }
 
 /** Something that can be clicked, as it was last drawn. */
@@ -85,6 +87,8 @@ export class Renderer {
 	#places = new Map<string, Vec>();
 	#ratio = 1;
 	#time = 0;
+	/** In the last frame there was only what's laid in rows. */
+	#rowsOnly = false;
 
 	constructor(canvas: HTMLCanvasElement) {
 		this.#canvas = canvas;
@@ -108,17 +112,21 @@ export class Renderer {
 	#struck = new Map<number, number>();
 
 	#hit({ thing }: Job, tool: Tool) {
+		if (this.#hides(thing)) return;
 		const size = 'level' in thing ? sizeOf(thing) : 1;
 		const colors = { axe: ['#ecd09a', '#a8733f', '#5a9e48'], pick: ['#c3c9d2', '#8d95a3'], hammer: ['#ecd09a', '#d9b98c'], hoe: ['#7d5b3d', '#5f4129'] }[tool];
 		this.effects.chip(thing.x + size * 0.6, thing.y + size * 0.85, 0.35, colors);
 		if (!('level' in thing)) this.#struck.set(thing.id, this.#time);
 	}
 
+	#hides = (thing: Building | Prop) => this.#rowsOnly && !(isBuilding(thing) && inRows(thing.type));
+
 	/** When each new tree or boulder came up. */
 	#sprung = new Map<number, number>();
 
 	play(event: SimEvent) {
 		if (event.type === 'sprouted') this.#sprung.set(event.prop.id, this.#time);
+		if (this.#rowsOnly && ('prop' in event || 'nest' in event || ('building' in event && !inRows(event.building.type)))) return;
 		const sim = this.#sim;
 		if (sim) this.effects.play(event, groundOf(sim).dust, (x, y) => biomeAt(sim, x, y));
 	}
@@ -146,6 +154,8 @@ export class Renderer {
 
 	draw(sim: Sim, overlay: Overlay, dt: number) {
 		this.#frame(sim);
+		if (overlay.rowsOnly && !this.#rowsOnly) this.effects.clear();
+		this.#rowsOnly = overlay.rowsOnly;
 		this.#time += dt;
 		this.effects.step(dt);
 		this.villagers.step(sim, dt);
@@ -169,7 +179,8 @@ export class Renderer {
 		this.#things(sim, overlay);
 		this.#wires(sim);
 		this.effects.draw(ctx, false);
-		this.#night.draw(ctx, sim, camera, this.#ratio, this.#time);
+		// With only the rows to see, they can be seen at night as well.
+		if (!overlay.rowsOnly) this.#night.draw(ctx, sim, camera, this.#ratio, this.#time);
 		this.#ghosts(sim, overlay);
 		this.#signs.draw(sim, overlay, this.#time);
 		this.effects.draw(ctx, true);
@@ -187,9 +198,11 @@ export class Renderer {
 		if (found) return { thing: found.thing, sign: found.sign };
 
 		const { x, y } = unproject(at.x, at.y);
-		let thing = this.#seen(at.x, at.y) ?? sim.grid.building(x, y) ?? sim.grid.prop(x, y) ?? sim.grid.nest(x, y) ?? sim.grid.seam(x, y) ?? null;
+		const there = sim.grid.building(x, y);
+		let thing = this.#seen(at.x, at.y) ?? (there && this.#hides(there) ? null : there);
+		if (!this.#rowsOnly) thing ??= sim.grid.prop(x, y) ?? sim.grid.nest(x, y) ?? sim.grid.seam(x, y);
 		for (const d of AROUND) thing ??= this.#seen(at.x + d.x / this.camera.zoom, at.y + d.y / this.camera.zoom);
-		if (!thing) {
+		if (!thing && !this.#rowsOnly) {
 			const plot = plotOf(x, y);
 			if (!owns(sim.state, plot) && canReach(sim.state, plot)) thing = plot;
 		}
@@ -220,7 +233,8 @@ export class Renderer {
 	/* ---- Layers ---- */
 
 	/** What lies flat on the ground: seams that nobody has built on yet, and everything that can be walked on. */
-	#lying(sim: Sim, { placing }: Overlay) {
+	#lying(sim: Sim, { placing, rowsOnly }: Overlay) {
+		if (rowsOnly) this.#marks(sim);
 		for (const s of sim.grid.seams) {
 			const covered = sim.grid.building(s.x, s.y);
 			if ((covered && !covered.ruined && !isPlanned(covered)) || !this.camera.sees(middleOfSeam(s))) continue;
@@ -241,6 +255,13 @@ export class Renderer {
 			}
 			this.#ctx.globalAlpha = 1;
 		}
+	}
+
+	/** Where something stands that isn't shown now. */
+	#marks(sim: Sim) {
+		const mark = ({ x, y }: Vec, size: number, color: string) => this.camera.sees({ x, y }) && this.#pen.flat(x + 0.08, y + 0.08, size - 0.16, size - 0.16, color);
+		for (const b of sim.state.buildings) if (!inRows(b.type)) mark(b, sizeOf(b), 'rgba(24, 34, 28, .26)');
+		for (const p of sim.state.props) if (sim.grid.owns(p.x, p.y)) mark(p, 1, 'rgba(24, 34, 28, .1)');
 	}
 
 	#flat(sim: Sim, type: BuildingId, level: number, { x, y }: Vec, planned: boolean) {
@@ -325,7 +346,7 @@ export class Renderer {
 	}
 
 	/** Buildings, props, units and shots, back to front. */
-	#things(sim: Sim, { placing }: Overlay) {
+	#things(sim: Sim, { placing, rowsOnly }: Overlay) {
 		const ctx = this.#ctx;
 		const pen = this.#pen;
 		const time = this.#time;
@@ -336,7 +357,7 @@ export class Renderer {
 
 		for (const b of sim.state.buildings) {
 			const c = centerOf(b);
-			if (buildingDef(b.type).flat || !this.camera.sees(c)) continue;
+			if (buildingDef(b.type).flat || (rowsOnly && !inRows(b.type)) || !this.camera.sees(c)) continue;
 			// One that's only planned is see-through.
 			addThing(c.x + c.y, b, sizeOf(b), artOf(b.type, b.level).tall, isPlanned(b) ? 60 : 128, () => {
 				if (placing?.moving === b) this.#ctx.globalAlpha = 0.35;
@@ -344,11 +365,11 @@ export class Renderer {
 				this.#ctx.globalAlpha = 1;
 			});
 		}
-		for (const n of sim.state.nests) {
+		for (const n of rowsOnly ? [] : sim.state.nests) {
 			const c = middleOfNest(n);
 			if (this.camera.sees(c)) addThing(c.x + c.y, n, nestDef(n.type).size, NEST_ART[n.type].tall, 128, () => this.#nest(n));
 		}
-		for (const p of sim.state.props) {
+		for (const p of rowsOnly ? [] : sim.state.props) {
 			if (this.camera.sees(p)) addThing(p.x + p.y + 1, p, 1, PROP_TALL, 128, () => {
 				const since = time - (this.#struck.get(p.id) ?? -9);
 				const shudder = since < 0.4 ? Math.sin(since * 45) * 0.03 * (1 - since / 0.4) : 0;
@@ -359,7 +380,7 @@ export class Renderer {
 			});
 		}
 		for (const u of sim.units) if (this.camera.sees(u)) add(u.x + u.y + (unitDef(u.type).moves === 'air' ? 2 : 0), () => this.#unit(u));
-		for (const v of this.villagers.all) {
+		for (const v of rowsOnly ? [] : this.villagers.all) {
 			const { cart, shown } = v;
 			if (!shown) continue;
 			const seen = (draw: () => void) => () => {
@@ -370,7 +391,7 @@ export class Renderer {
 			if (cart && this.camera.sees(cart)) add(cart.x + cart.y, seen(() => drawMineCart(pen, cart)));
 			if (this.camera.sees(v)) add(v.x + v.y, seen(() => pen.at(v.x, v.y, cart ? STEP_UP : 0, () => drawVillager(ctx, v.seed, v.steps, v.face, v.tool, v.swing, v.carrying))));
 		}
-		for (const b of sim.state.buildings) if (sim.level(b).train) this.#train(sim, b, add);
+		if (!rowsOnly) for (const b of sim.state.buildings) if (sim.level(b).train) this.#train(sim, b, add);
 		for (const s of sim.shots) this.#shot(s, add);
 
 		list.sort((a, b) => a.depth - b.depth);
@@ -440,7 +461,7 @@ export class Renderer {
 			return b.type === 'dynamo' ? { x: b.x + 2.52, y: b.y + 2.4, z: 1.74 } : { ...c, z: sim.level(b).wires ? 2.1 : artOf(b.type, b.level).tall * 0.62 };
 		};
 		for (const { spans } of sim.power.nets) for (const [a, b] of spans) {
-			if (!this.camera.sees(a) && !this.camera.sees(b)) continue;
+			if ((!this.camera.sees(a) && !this.camera.sees(b)) || this.#hides(a) || this.#hides(b)) continue;
 			const [p, q] = [top(a), top(b)];
 			const sag = Math.hypot(p.x - q.x, p.y - q.y) * 0.05;
 			const points = [0, 1, 2, 3, 4, 5, 6].map((i): [number, number, number] => {

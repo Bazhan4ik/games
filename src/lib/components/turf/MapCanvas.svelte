@@ -53,7 +53,7 @@
 			}
 
 			game.frame(seconds);
-			renderer.draw(game.sim, { selected: game.selected, row: game.row, placing: game.placing, calling: game.calling }, dt);
+			renderer.draw(game.sim, { selected: game.selected, row: game.row, placing: game.placing, calling: game.calling, rowsOnly: game.rowsOnly }, dt);
 			request = requestAnimationFrame(frame);
 		});
 		return () => {
@@ -126,7 +126,8 @@
 					game.callFor(thing);
 				} else {
 					ontap();
-					game.select(thing);
+					if (e.shiftKey) game.selectTo(thing);
+					else game.select(thing);
 					const { width, height } = renderer.camera;
 					if (game.selected && width < NARROW) slide = Math.max(0, start.y - height * 0.3);
 				}

@@ -170,6 +170,8 @@ export const BUILDINGS = { ...resources, ...mining, ...workshops, ...transport, 
 export type BuildingId = keyof typeof BUILDINGS;
 export const BUILDING_IDS = Object.keys(BUILDINGS) as BuildingId[];
 export const buildingDef = (id: BuildingId): BuildingDef => BUILDINGS[id];
+/** Paths, fences and the like: what's laid in rows, and can be looked at without everything else. */
+export const inRows = (id: BuildingId) => !!buildingDef(id).repeat;
 /** Undefined when it doesn't get that good. */
 export const levelDef = (id: BuildingId, level: number): Level | undefined => buildingDef(id).levels[level - 1];
 /** Tiles along a side at a level. One that's getting bigger has its new size from the start, see `sizeOf` in grid.ts. */
